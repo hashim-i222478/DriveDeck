@@ -4,9 +4,15 @@
 
     <!-- Top status bar -->
     <string name="gps_satellites_fmt">GPS %1$d satellites</string>
+    <string name="gps_locked">GPS locked</string>
     <string name="gps_searching">GPS searching…</string>
     <string name="phone_paired">Phone paired</string>
     <string name="phone_not_paired">No phone</string>
+
+    <!-- Foreground GPS service -->
+    <string name="notif_channel_name">DriveDeck GPS Tracking</string>
+    <string name="notif_channel_desc">Keeps GPS speed and trip tracking active while driving</string>
+    <string name="notif_service_running">GPS dashboard active</string>
 
     <!-- Left column -->
     <string name="unit_kmh">km/h</string>
@@ -36,7 +42,9 @@
     <!-- Overlays -->
     <string name="apps_drawer_title">Installed Apps</string>
     <string name="settings_title">DriveDeck Settings &amp; Panel Diagnostics</string>
-    <string name="vehicle_title">Vehicle &amp; Trip Summary</string>
+    <string name="vehicle_title">Vehicle &amp; Trip Log</string>
+    <string name="action_reset_trip">Save &amp; Reset Trip</string>
+    <string name="vehicle_no_saved_trips">No completed trips saved yet. Trips over 0.1 km are saved when you reset.</string>
     <string name="action_close">Close</string>
     <string name="action_notif_access">Notification Access</string>
     <string name="action_app_permissions">App Permissions</string>

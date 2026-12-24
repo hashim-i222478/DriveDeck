@@ -29,10 +29,11 @@ class DashboardRenderer(
 
         if (state.location.hasFix) {
             top.dotGps.setBackgroundResource(R.drawable.dot_status_green)
-            top.tvGpsStatus.text = context.getString(
-                R.string.gps_satellites_fmt,
-                state.location.satellitesUsed
-            )
+            top.tvGpsStatus.text = if (state.location.satellitesUsed > 0) {
+                context.getString(R.string.gps_satellites_fmt, state.location.satellitesUsed)
+            } else {
+                context.getString(R.string.gps_locked)
+            }
         } else {
             top.dotGps.setBackgroundResource(R.drawable.dot_status_muted)
             top.tvGpsStatus.text = context.getString(R.string.gps_searching)

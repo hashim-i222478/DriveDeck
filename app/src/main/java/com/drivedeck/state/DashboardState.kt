@@ -2,8 +2,7 @@ package com.drivedeck.state
 
 /**
  * Single immutable snapshot rendered by [com.drivedeck.ui.DashboardActivity] at most once per second.
- * In Phase 0 this is populated with a design preview snapshot; Phases 1–5 feed each sub-model from
- * DriveDeckService's live sources without changing the UI contract.
+ * Owned exclusively by [com.drivedeck.service.DriveDeckService].
  */
 data class DashboardState(
     val location: LocationSnapshot,
@@ -22,59 +21,68 @@ data class DashboardState(
         }
 
     companion object {
-        fun phase0Preview(): DashboardState = DashboardState(
+        /** Clean live starting state before the first GPS fix arrives. */
+        fun initialLive(): DashboardState = DashboardState(
             location = LocationSnapshot(
-                speedKmh = 78,
-                bearingDeg = 42,
-                compassCardinal = "NE",
-                satellitesUsed = 12,
-                hasFix = true
+                latitude = null,
+                longitude = null,
+                accuracyMeters = null,
+                speedKmh = 0,
+                bearingDeg = 0,
+                compassCardinal = "N",
+                satellitesUsed = 0,
+                satellitesVisible = 0,
+                hasFix = false
             ),
             trip = TripSnapshot(
-                distanceKm = 42.6,
-                averageSpeedKmh = 48,
-                maxSpeedKmh = 96,
-                movingTimeMinutes = 34
+                distanceKm = 0.0,
+                averageSpeedKmh = 0,
+                maxSpeedKmh = 0,
+                movingTimeMinutes = 0
             ),
             speedLimit = SpeedLimitSnapshot(
-                limitKmh = 60,
-                roadName = "Kashmir Highway",
+                limitKmh = null,
+                roadName = "Phase 5: OSM limits",
                 isManualOverride = false
             ),
             route = RouteSnapshot(
-                isActive = true,
-                nextTurnDistanceMeters = 350,
-                nextTurnInstruction = "Turn right onto Jinnah Ave",
-                remainingMinutes = 18,
-                remainingDistanceKm = 9.4,
-                arrivalTimeLabel = "14:42"
+                isActive = false,
+                nextTurnDistanceMeters = 0,
+                nextTurnInstruction = "",
+                remainingMinutes = 0,
+                remainingDistanceKm = 0.0,
+                arrivalTimeLabel = ""
             ),
             media = MediaSnapshot(
-                title = "Midnight Roads",
-                subtitle = "Lo-fi Collective · Evening Drive",
-                positionSec = 84,
-                durationSec = 222,
-                isPlaying = true,
+                title = "Not playing",
+                subtitle = "Media controls arrive in Phase 3",
+                positionSec = 0,
+                durationSec = 0,
+                isPlaying = false,
                 activePackageName = null
             ),
             weather = WeatherSnapshot(
-                temperatureC = 19,
-                conditionLabel = "Clear",
-                cityName = "Islamabad"
+                temperatureC = null,
+                conditionLabel = "Weather in Phase 5",
+                cityName = "DriveDeck"
             ),
             connectivity = ConnectivitySnapshot(
-                phonePaired = true
+                phonePaired = false
             ),
-            isPreviewMode = true
+            isPreviewMode = false
         )
     }
 }
 
 data class LocationSnapshot(
+    val latitude: Double?,
+    val longitude: Double?,
+    val accuracyMeters: Float?,
     val speedKmh: Int,
     val bearingDeg: Int,
     val compassCardinal: String,
     val satellitesUsed: Int,
+    val satellitesVisible: Int,
     val hasFix: Boolean
 )
 
