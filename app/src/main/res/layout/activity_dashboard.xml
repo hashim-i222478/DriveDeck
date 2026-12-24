@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_root">
+
+    <!-- Main 3-band landscape dashboard -->
+    <LinearLayout
+        android:id="@+id/dashboardRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/screen_padding_h"
+        android:paddingTop="6dp"
+        android:paddingBottom="10dp">
+
+        <!-- 1. Top status bar -->
+        <include
+            android:id="@+id/topBar"
+            layout="@layout/include_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <!-- 2. Main 3-column deck (25% | 50% | 25%) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="10dp"
+            android:layout_weight="1"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <include
+                android:id="@+id/panelLeft"
+                layout="@layout/include_panel_left"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="25" />
+
+            <include
+                android:id="@+id/panelCenter"
+                layout="@layout/include_panel_center"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="@dimen/column_gap"
+                android:layout_weight="50" />
+
+            <include
+                android:id="@+id/panelRight"
+                layout="@layout/include_panel_right"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="25" />
+        </LinearLayout>
+
+        <!-- 3. Bottom dock -->
+        <include
+            android:id="@+id/bottomDock"
+            layout="@layout/include_bottom_dock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <!-- Modal overlay container for Apps Drawer, Settings/Diagnostics, Vehicle, Search -->
+    <FrameLayout
+        android:id="@+id/overlayHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg_overlay_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="24dp"
+        android:visibility="gone" />
+
+</FrameLayout>
