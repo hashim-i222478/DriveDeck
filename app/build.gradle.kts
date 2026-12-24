@@ -1,9 +1,18 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val orsApiKeyFromLocal = localProps.getProperty("ORS_API_KEY", "").trim()
 
 android {
     namespace = "com.drivedeck"
@@ -13,8 +22,9 @@ android {
         applicationId = "com.drivedeck"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-phase1"
+        versionCode = 7
+        versionName = "1.0.0"
+        buildConfigField("String", "ORS_API_KEY", "\"$orsApiKeyFromLocal\"")
     }
 
     buildFeatures {
@@ -78,6 +88,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.recyclerview)
+    implementation(libs.maplibre.android)
 
     testImplementation(libs.junit)
 }

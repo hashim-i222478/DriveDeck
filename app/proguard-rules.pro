@@ -6,6 +6,12 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 
+# Keep MapLibre MapView constructor referenced from XML
+-keep public class org.maplibre.android.maps.MapView {
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+}
+
 # Strip verbose debug logs in release builds
 -assumenosideeffects class android.util.Log {
     public static int v(...);

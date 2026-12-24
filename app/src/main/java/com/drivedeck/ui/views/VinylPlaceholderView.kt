@@ -8,14 +8,17 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import com.drivedeck.R
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Lightweight concentric-ring album art placeholder matching the DriveDeck design.
+ * Lightweight concentric-ring album art placeholder with a centered music icon.
  * Avoids any image-loading library while looking sharp when no album bitmap is present.
  */
 class VinylPlaceholderView @JvmOverloads constructor(
@@ -25,6 +28,9 @@ class VinylPlaceholderView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val accentColor = ContextCompat.getColor(context, R.color.accent_blue)
+    private val musicIcon: Drawable? = ContextCompat.getDrawable(context, R.drawable.ic_nav_media)
+        ?.mutate()
+        ?.apply { setTint(accentColor) }
     private val clipPath = Path()
     private val wavePath = Path()
     private val boundsRect = RectF()
@@ -34,13 +40,19 @@ class VinylPlaceholderView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         color = accentColor
     }
-    private val centerDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val centerBadgeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = accentColor
+        color = ColorUtils.setAlphaComponent(accentColor, 34)
     }
+    private val centerBadgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = ColorUtils.setAlphaComponent(accentColor, 150)
+    }
+    private val vinylTopColor = ContextCompat.getColor(context, R.color.bg_vinyl_top)
+    private val vinylBottomColor = ContextCompat.getColor(context, R.color.bg_vinyl_bottom)
     private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#0B0F14")
+        color = ContextCompat.getColor(context, R.color.bg_vinyl_wave)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -52,8 +64,8 @@ class VinylPlaceholderView @JvmOverloads constructor(
 
         bgPaint.shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
-            Color.parseColor("#101D29"),
-            Color.parseColor("#0D151E"),
+            vinylTopColor,
+            vinylBottomColor,
             Shader.TileMode.CLAMP
         )
 
@@ -86,7 +98,22 @@ class VinylPlaceholderView @JvmOverloads constructor(
             canvas.drawCircle(cx, cy, maxR * radii[i], ringPaint)
         }
 
-        canvas.drawCircle(cx, cy, maxR * 0.145f, centerDotPaint)
+        val badgeRadius = maxR * 0.25f
+        centerBadgeStrokePaint.strokeWidth = (min(width, height) * 0.012f).coerceAtLeast(1.5f)
+        canvas.drawCircle(cx, cy, badgeRadius, centerBadgeFillPaint)
+        canvas.drawCircle(cx, cy, badgeRadius, centerBadgeStrokePaint)
+
+        val icon = musicIcon
+        if (icon != null) {
+            val half = (badgeRadius * 0.56f).roundToInt()
+            icon.setBounds(
+                cx.roundToInt() - half,
+                cy.roundToInt() - half,
+                cx.roundToInt() + half,
+                cy.roundToInt() + half
+            )
+            icon.draw(canvas)
+        }
         canvas.drawPath(wavePath, wavePaint)
 
         canvas.restore()

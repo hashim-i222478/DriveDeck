@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/mapCardContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,11 +9,15 @@
     android:clipToOutline="true"
     android:clipToPadding="true">
 
-    <!-- Phase 0 preview canvas; swapped for MapLibre MapView in Phase 2 -->
-    <com.drivedeck.ui.views.MapPlaceholderView
-        android:id="@+id/mapPlaceholderView"
+    <!-- MapLibre Native Android map (TextureView mode ensures clean 18dp corner clipping) -->
+    <org.maplibre.android.maps.MapView
+        android:id="@+id/mapView"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        app:maplibre_renderTextureMode="true"
+        app:maplibre_uiAttribution="false"
+        app:maplibre_uiCompass="false"
+        app:maplibre_uiLogo="false" />
 
     <!-- Top-left floating Turn Instruction Card -->
     <LinearLayout
@@ -122,6 +127,17 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnStopRoute"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_inner_card"
+            android:contentDescription="Stop navigation"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close" />
     </LinearLayout>
 
     <!-- Bottom-right Map Controls (+, -, Recenter) -->
@@ -171,8 +187,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="6dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="8dp"
         android:text="@string/osm_attribution"
         android:textColor="@color/text_muted"
         android:textSize="9sp" />

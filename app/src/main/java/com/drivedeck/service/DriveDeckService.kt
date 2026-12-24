@@ -14,13 +14,20 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.drivedeck.R
+import com.drivedeck.sources.BluetoothSource
 import com.drivedeck.sources.FilteredFix
 import com.drivedeck.sources.LocationSource
+import com.drivedeck.sources.MediaSource
+import com.drivedeck.sources.PlaceResult
+import com.drivedeck.sources.RouteSource
 import com.drivedeck.sources.SavedTripRecord
+import com.drivedeck.sources.SpeedLimitSource
 import com.drivedeck.sources.TripStats
+import com.drivedeck.sources.WeatherSource
 import com.drivedeck.state.DashboardState
 import com.drivedeck.storage.PrefsStore
 import com.drivedeck.storage.TripLogStore
@@ -49,14 +56,22 @@ class DriveDeckService : Service() {
     private lateinit var tripLogStore: TripLogStore
     private lateinit var tripStats: TripStats
     private lateinit var locationSource: LocationSource
+    private lateinit var mediaSource: MediaSource
+    private lateinit var bluetoothSource: BluetoothSource
+    private lateinit var routeSource: RouteSource
+    private lateinit var speedLimitSource: SpeedLimitSource
+    private lateinit var weatherSource: WeatherSource
 
     private var isForegroundActive = false
     private var lastTripPersistRealtimeMs = 0L
+    private var lastPublishRealtimeMs = 0L
     private var currentState: DashboardState = DashboardState.initialLive()
 
     private val publishTicker = object : Runnable {
         override fun run() {
-            publishSnapshot(force = false)
+            if (SystemClock.elapsedRealtime() - lastPublishRealtimeMs >= UI_TICK_MS) {
+                publishSnapshot(force = false)
+            }
             mainHandler.postDelayed(this, UI_TICK_MS)
         }
     }
@@ -80,8 +95,39 @@ class DriveDeckService : Service() {
             onStateChanged = { /* Picked up cleanly on the 1 Hz publish tick */ }
         )
 
+        mediaSource = MediaSource(
+            context = this,
+            onStateChanged = { mainHandler.post { publishSnapshot(force = false) } }
+        )
+
+        bluetoothSource = BluetoothSource(
+            context = this,
+            onStateChanged = { mainHandler.post { publishSnapshot(force = false) } }
+        )
+
+        routeSource = RouteSource(
+            prefsStore = prefsStore,
+            onStateChanged = { mainHandler.post { publishSnapshot(force = true) } },
+            onStatusNotice = { msg ->
+                mainHandler.post {
+                    Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+
+        speedLimitSource = SpeedLimitSource(
+            onStateChanged = { mainHandler.post { publishSnapshot(force = false) } }
+        )
+
+        weatherSource = WeatherSource(
+            prefsStore = prefsStore,
+            onStateChanged = { mainHandler.post { publishSnapshot(force = false) } }
+        )
+
         createNotificationChannel()
         ensureLocationStarted()
+        mediaSource.start()
+        bluetoothSource.start()
         publishSnapshot(force = true)
         mainHandler.postDelayed(publishTicker, UI_TICK_MS)
     }
@@ -97,7 +143,52 @@ class DriveDeckService : Service() {
         super.onDestroy()
         mainHandler.removeCallbacks(publishTicker)
         locationSource.stop()
+        mediaSource.stop()
+        bluetoothSource.stop()
+        routeSource.release()
+        speedLimitSource.release()
+        weatherSource.release()
         persistActiveTrip()
+    }
+
+    fun setManualSpeedLimit(limitKmh: Int?) {
+        speedLimitSource.setManualOverride(limitKmh)
+        publishSnapshot(force = true)
+    }
+
+    fun getManualSpeedLimit(): Int? = speedLimitSource.getManualOverride()
+
+    fun startNavigation(destination: PlaceResult) {
+        val loc = locationSource.snapshot()
+        val originLat = loc.latitude ?: DEFAULT_FALLBACK_LAT
+        val originLon = loc.longitude ?: DEFAULT_FALLBACK_LON
+        routeSource.startNavigation(originLat, originLon, destination)
+    }
+
+    fun stopNavigation() {
+        routeSource.stopNavigation()
+    }
+
+    /** Re-checks media notification access and Bluetooth connection state (e.g. on resume). */
+    fun refreshMediaAndBluetooth() {
+        mediaSource.refreshSessions()
+        bluetoothSource.refresh()
+        publishSnapshot(force = false)
+    }
+
+    fun mediaPlayPause() {
+        mediaSource.playPause()
+        mainHandler.postDelayed({ publishSnapshot(force = false) }, 150L)
+    }
+
+    fun mediaNext() {
+        mediaSource.skipNext()
+        mainHandler.postDelayed({ publishSnapshot(force = false) }, 150L)
+    }
+
+    fun mediaPrevious() {
+        mediaSource.skipPrevious()
+        mainHandler.postDelayed({ publishSnapshot(force = false) }, 150L)
     }
 
     /**
@@ -139,10 +230,17 @@ class DriveDeckService : Service() {
 
     private fun onAcceptedLocationFix(fix: FilteredFix) {
         tripStats.onFix(fix)
+        routeSource.onLocationFix(fix.latitude, fix.longitude, fix.elapsedRealtimeMs)
+        speedLimitSource.onLocationFix(fix.latitude, fix.longitude, fix.elapsedRealtimeMs)
+        weatherSource.onLocationFix(fix.latitude, fix.longitude)
         val now = SystemClock.elapsedRealtime()
         if (now - lastTripPersistRealtimeMs >= TRIP_PERSIST_INTERVAL_MS) {
             persistActiveTrip()
             lastTripPersistRealtimeMs = now
+        }
+        // Phase-lock snapshot delivery to the 1 Hz GPS stream to avoid timer beat jitter
+        if (now - lastPublishRealtimeMs >= MIN_GPS_PUBLISH_INTERVAL_MS) {
+            publishSnapshot(force = false)
         }
     }
 
@@ -156,9 +254,15 @@ class DriveDeckService : Service() {
     }
 
     private fun publishSnapshot(force: Boolean) {
+        lastPublishRealtimeMs = SystemClock.elapsedRealtime()
         val next = currentState.copy(
             location = locationSource.snapshot(),
-            trip = tripStats.snapshot()
+            trip = tripStats.snapshot(),
+            speedLimit = speedLimitSource.snapshot(),
+            route = routeSource.snapshot(),
+            media = mediaSource.snapshot(),
+            weather = weatherSource.snapshot(),
+            connectivity = bluetoothSource.snapshot()
         )
         if (!force && next == currentState) return
         currentState = next
@@ -220,6 +324,9 @@ class DriveDeckService : Service() {
         private const val CHANNEL_ID = "drivedeck_gps_service"
         private const val NOTIFICATION_ID = 1001
         private const val UI_TICK_MS = 1_000L
+        private const val MIN_GPS_PUBLISH_INTERVAL_MS = 850L
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
+        private const val DEFAULT_FALLBACK_LAT = 33.6844
+        private const val DEFAULT_FALLBACK_LON = 73.0479
     }
 }

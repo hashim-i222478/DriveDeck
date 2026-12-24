@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.DriveDeck" parent="Theme.AppCompat.NoActionBar">
+    <style name="Theme.DriveDeck" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/bg_root</item>
         <item name="android:colorBackground">@color/bg_root</item>
         <item name="android:statusBarColor">@color/bg_root</item>
@@ -8,6 +8,7 @@
         <item name="android:windowFullscreen">true</item>
         <item name="colorPrimary">@color/accent_blue</item>
         <item name="colorAccent">@color/accent_blue</item>
+        <item name="alertDialogTheme">@style/Theme.AppCompat.DayNight.Dialog.Alert</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
     </style>
@@ -18,8 +19,8 @@
         <item name="android:orientation">vertical</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="android:paddingTop">6dp</item>
-        <item name="android:paddingBottom">6dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
     </style>
 
     <style name="DriveDeck.StatLabel" parent="">

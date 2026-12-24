@@ -89,4 +89,12 @@ object AppLauncherHelper {
             true
         }.getOrDefault(false)
     }
+
+    fun openSystemSettings(context: Context): Boolean {
+        val intent = Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
 }

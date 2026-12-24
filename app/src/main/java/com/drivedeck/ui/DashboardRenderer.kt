@@ -1,10 +1,14 @@
 package com.drivedeck.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Outline
 import android.view.View
+import android.view.ViewOutlineProvider
 import androidx.core.content.ContextCompat
 import com.drivedeck.R
 import com.drivedeck.databinding.ActivityDashboardBinding
+import com.drivedeck.sources.ManeuverType
 import com.drivedeck.state.DashboardState
 import java.util.Locale
 
@@ -15,6 +19,17 @@ class DashboardRenderer(
     private val context: Context,
     private val binding: ActivityDashboardBinding
 ) {
+    private var lastArtwork: Bitmap? = null
+
+    init {
+        val radiusPx = 14f * context.resources.displayMetrics.density
+        binding.panelRight.ivAlbumArt.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+            }
+        }
+        binding.panelRight.ivAlbumArt.clipToOutline = true
+    }
 
     fun render(state: DashboardState) {
         renderTopBar(state)
@@ -52,7 +67,8 @@ class DashboardRenderer(
         val left = binding.panelLeft
         left.speedometerView.setSpeed(
             speedKmh = state.location.speedKmh,
-            isOverLimit = state.isOverSpeedLimit
+            isOverLimit = state.isOverSpeedLimit,
+            limitKmh = state.speedLimit.limitKmh
         )
         left.tvTripDistance.text = String.format(Locale.US, "%.1f km", state.trip.distanceKm)
         left.tvAvgSpeed.text = "${state.trip.averageSpeedKmh} km/h"
@@ -68,17 +84,51 @@ class DashboardRenderer(
         center.etaCard.visibility = routeVisibility
 
         if (route.isActive) {
-            center.tvTurnDistance.text = formatTurnDistance(route.nextTurnDistanceMeters)
+            center.ivTurnIcon.setImageResource(resolveManeuverIcon(route.maneuver))
+            center.tvTurnDistance.text = if (route.isRouting) {
+                "Routing…"
+            } else {
+                formatTurnDistance(route.nextTurnDistanceMeters)
+            }
             center.tvTurnStreet.text = route.nextTurnInstruction
-            center.tvEtaMinutes.text = "${route.remainingMinutes} min"
-            center.tvEtaDistance.text = String.format(Locale.US, "%.1f km", route.remainingDistanceKm)
+            center.tvEtaMinutes.text = if (route.isRouting) "--" else "${route.remainingMinutes} min"
+            center.tvEtaDistance.text = if (route.isRouting) {
+                route.destinationName
+            } else {
+                String.format(Locale.US, "%.1f km", route.remainingDistanceKm)
+            }
             center.tvEtaArrival.text = context.getString(R.string.arrive_fmt, route.arrivalTimeLabel)
         }
+    }
+
+    private fun resolveManeuverIcon(maneuver: ManeuverType): Int = when (maneuver) {
+        ManeuverType.LEFT, ManeuverType.SLIGHT_LEFT -> R.drawable.ic_turn_left
+        ManeuverType.RIGHT, ManeuverType.SLIGHT_RIGHT -> R.drawable.ic_turn_right
+        ManeuverType.ROUNDABOUT -> R.drawable.ic_turn_roundabout
+        ManeuverType.UTURN -> R.drawable.ic_turn_uturn
+        ManeuverType.ARRIVE -> R.drawable.ic_turn_arrive
+        ManeuverType.STRAIGHT -> R.drawable.ic_turn_straight
     }
 
     private fun renderRightPanel(state: DashboardState) {
         val right = binding.panelRight
         val media = state.media
+
+        if (media.artwork != null) {
+            if (lastArtwork !== media.artwork) {
+                right.ivAlbumArt.setImageBitmap(media.artwork)
+                lastArtwork = media.artwork
+            }
+            right.ivAlbumArt.visibility = View.VISIBLE
+            right.vinylPlaceholder.visibility = View.GONE
+        } else {
+            if (lastArtwork != null) {
+                right.ivAlbumArt.setImageDrawable(null)
+                lastArtwork = null
+            }
+            right.ivAlbumArt.visibility = View.GONE
+            right.vinylPlaceholder.visibility = View.VISIBLE
+        }
 
         right.tvTrackTitle.text = media.title
         right.tvTrackSubtitle.text = media.subtitle
