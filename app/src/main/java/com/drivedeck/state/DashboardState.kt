@@ -44,7 +44,8 @@ data class DashboardState(
                 distanceKm = 0.0,
                 averageSpeedKmh = 0,
                 maxSpeedKmh = 0,
-                movingTimeMinutes = 0
+                movingTimeMinutes = 0,
+                stoppedTimeMinutes = 0
             ),
             speedLimit = SpeedLimitSnapshot(
                 limitKmh = null,
@@ -84,14 +85,17 @@ data class LocationSnapshot(
     val compassCardinal: String,
     val satellitesUsed: Int,
     val satellitesVisible: Int,
-    val hasFix: Boolean
+    val hasFix: Boolean,
+    val altitudeMeters: Int? = null,
+    val fixTimestampMs: Long = 0L
 )
 
 data class TripSnapshot(
     val distanceKm: Double,
     val averageSpeedKmh: Int,
     val maxSpeedKmh: Int,
-    val movingTimeMinutes: Int
+    val movingTimeMinutes: Int,
+    val stoppedTimeMinutes: Int = 0
 )
 
 data class SpeedLimitSnapshot(
@@ -128,6 +132,12 @@ data class RouteSnapshot(
     }
 }
 
+data class QueueTrack(
+    val queueId: Long,
+    val title: String,
+    val subtitle: String
+)
+
 data class MediaSnapshot(
     val title: String,
     val subtitle: String,
@@ -136,13 +146,25 @@ data class MediaSnapshot(
     val isPlaying: Boolean,
     val activePackageName: String?,
     val artwork: Bitmap? = null,
-    val requiresNotificationAccess: Boolean = false
+    val requiresNotificationAccess: Boolean = false,
+    val queue: List<QueueTrack> = emptyList(),
+    val shuffleEnabled: Boolean = false,
+    val repeatEnabled: Boolean = false
+)
+
+data class WeatherForecastSlot(
+    val timeLabel: String,
+    val temperatureC: Int,
+    val conditionLabel: String
 )
 
 data class WeatherSnapshot(
     val temperatureC: Int?,
     val conditionLabel: String,
-    val cityName: String
+    val cityName: String,
+    val rainChancePercent: Int? = null,
+    val sunsetLabel: String? = null,
+    val forecastSlots: List<WeatherForecastSlot> = emptyList()
 ) {
     fun formatTopBar(): String {
         val temp = temperatureC?.let { "${it}°C" } ?: "--°C"

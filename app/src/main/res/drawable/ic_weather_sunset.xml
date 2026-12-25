@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Setting sun arc -->
+    <path
+        android:fillAlpha="0.24"
+        android:fillColor="#FBBF24"
+        android:pathData="M7,16A5,5 0,0 1,17 16Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7,16A5,5 0,0 1,17 16"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <!-- Horizon + rays -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M3.2,16H20.8M6.5,20H17.5M12,6.2V8.2M5.6,9.5L7.1,11M18.4,9.5L16.9,11"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+</vector>

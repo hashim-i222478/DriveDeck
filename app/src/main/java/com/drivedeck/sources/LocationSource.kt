@@ -32,6 +32,7 @@ class LocationSource(
     private var isStarted = false
     private var lastFix: FilteredFix? = null
     private var lastFixRealtimeMs: Long = 0L
+    private var lastAltitudeMeters: Int? = null
     private var satellitesUsed: Int = 0
     private var satellitesVisible: Int = 0
 
@@ -140,11 +141,16 @@ class LocationSource(
             compassCardinal = fix?.compassCardinal ?: "N",
             satellitesUsed = satellitesUsed,
             satellitesVisible = satellitesVisible,
-            hasFix = isFresh
+            hasFix = isFresh,
+            altitudeMeters = lastAltitudeMeters,
+            fixTimestampMs = lastFixRealtimeMs
         )
     }
 
     private fun handleRawLocation(location: Location) {
+        if (location.hasAltitude()) {
+            lastAltitudeMeters = kotlin.math.round(location.altitude).toInt()
+        }
         val elapsedMs = if (location.elapsedRealtimeNanos > 0L) {
             location.elapsedRealtimeNanos / 1_000_000L
         } else {
@@ -168,7 +174,9 @@ class LocationSource(
     }
 
     companion object {
-        private const val UPDATE_INTERVAL_MS = 1_000L
+        // Keep minTime well below 1000 ms so real 1 Hz GPS chips with ±20 ms jitter never get
+        // throttled by Android's LocationManager into 0.5 Hz (every 2 s) updates.
+        private const val UPDATE_INTERVAL_MS = 250L
         private const val FIX_STALE_MS = 6_000L
     }
 }

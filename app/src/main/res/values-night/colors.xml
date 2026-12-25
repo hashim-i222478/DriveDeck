@@ -3,6 +3,7 @@
     <!-- Night Surfaces (DriveDeck signature dark car theme) -->
     <color name="bg_root">#090B0E</color>
     <color name="bg_panel">#11161C</color>
+    <color name="bg_panel_over_limit">#181012</color>
     <color name="bg_card_inner">#151B23</color>
     <color name="bg_floating_pill">#E60D1218</color>
     <color name="bg_map_surface">#0F141A</color>

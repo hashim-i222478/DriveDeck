@@ -65,6 +65,7 @@ class DriveDeckService : Service() {
     private var isForegroundActive = false
     private var lastTripPersistRealtimeMs = 0L
     private var lastPublishRealtimeMs = 0L
+    private var lastGpsPublishRealtimeMs = 0L
     private var currentState: DashboardState = DashboardState.initialLive()
 
     private val publishTicker = object : Runnable {
@@ -191,6 +192,20 @@ class DriveDeckService : Service() {
         mainHandler.postDelayed({ publishSnapshot(force = false) }, 150L)
     }
 
+    fun mediaSeekTo(positionSec: Int) {
+        mediaSource.seekToSeconds(positionSec)
+        mainHandler.postDelayed({ publishSnapshot(force = false) }, 150L)
+    }
+
+    fun mediaSkipToQueueItem(queueId: Long) {
+        mediaSource.skipToQueueItem(queueId)
+        mainHandler.postDelayed({ publishSnapshot(force = false) }, 200L)
+    }
+
+    fun mediaToggleShuffle(): Boolean = mediaSource.toggleShuffle()
+
+    fun mediaToggleRepeat(): Boolean = mediaSource.toggleRepeat()
+
     /**
      * Starts foreground location tracking once location permission has been granted.
      * Safe to call repeatedly (idempotent).
@@ -228,6 +243,10 @@ class DriveDeckService : Service() {
 
     fun getSavedTrips(): List<SavedTripRecord> = tripLogStore.readAll()
 
+    fun clearSavedTrips() {
+        tripLogStore.clear()
+    }
+
     private fun onAcceptedLocationFix(fix: FilteredFix) {
         tripStats.onFix(fix)
         routeSource.onLocationFix(fix.latitude, fix.longitude, fix.elapsedRealtimeMs)
@@ -238,8 +257,10 @@ class DriveDeckService : Service() {
             persistActiveTrip()
             lastTripPersistRealtimeMs = now
         }
-        // Phase-lock snapshot delivery to the 1 Hz GPS stream to avoid timer beat jitter
-        if (now - lastPublishRealtimeMs >= MIN_GPS_PUBLISH_INTERVAL_MS) {
+        // Deliver every accepted GPS fix immediately (decoupled from non-GPS media/clock publishes
+        // so timer ticks never cause beat-frequency GPS stalls or skipped fixes on real head units).
+        if (now - lastGpsPublishRealtimeMs >= MIN_GPS_PUBLISH_INTERVAL_MS) {
+            lastGpsPublishRealtimeMs = now
             publishSnapshot(force = false)
         }
     }
@@ -324,7 +345,7 @@ class DriveDeckService : Service() {
         private const val CHANNEL_ID = "drivedeck_gps_service"
         private const val NOTIFICATION_ID = 1001
         private const val UI_TICK_MS = 1_000L
-        private const val MIN_GPS_PUBLISH_INTERVAL_MS = 850L
+        private const val MIN_GPS_PUBLISH_INTERVAL_MS = 200L
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
         private const val DEFAULT_FALLBACK_LAT = 33.6844
         private const val DEFAULT_FALLBACK_LON = 73.0479

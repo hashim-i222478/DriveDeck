@@ -1,11 +1,10 @@
 package com.drivedeck.ui.map
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.animation.LinearInterpolator
+import android.view.Choreographer
 import com.drivedeck.sources.RouteMath
 import com.drivedeck.sources.RoutePoint
 import com.drivedeck.state.LocationSnapshot
@@ -15,6 +14,7 @@ import com.drivedeck.util.GeoMath
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -37,7 +37,8 @@ class MapController(
     private val context: Context,
     private val mapView: MapView,
     private val prefsStore: PrefsStore,
-    private val onFollowStateChanged: (Boolean) -> Unit
+    private val onFollowStateChanged: (Boolean) -> Unit,
+    private val onMapSingleTap: () -> Unit = {}
 ) {
     private var mapLibreMap: MapLibreMap? = null
     private var routeSource: GeoJsonSource? = null
@@ -53,19 +54,29 @@ class MapController(
     private var preferredZoom: Double = DEFAULT_FOLLOW_ZOOM
     private var isUsingOfflineMap: Boolean = false
 
-    // Latest raw target received from GPS
-    private var targetLat: Double? = null
-    private var targetLon: Double? = null
-    private var targetBearing: Double = 0.0
-    private var lastUpdateRealtimeMs: Long = 0L
+    // Smooth 60 FPS Choreographer-driven glide engine (immune to Android Animator Duration Scale = 0x)
+    private val glideEngine = MapGlideEngine()
+    private val choreographer: Choreographer by lazy { Choreographer.getInstance() }
+    private var isFrameLoopRunning: Boolean = false
 
-    // Currently rendered (interpolated) puck & camera state
-    private var currentLat: Double? = null
-    private var currentLon: Double? = null
-    private var currentBearing: Double = 0.0
+    // Last GPS target received (for ignoring duplicate non-GPS dashboard ticks)
+    private var lastFixTimestampMs: Long = 0L
+    private var lastTargetLat: Double? = null
+    private var lastTargetLon: Double? = null
+    private var lastTargetBearing: Double = 0.0
 
-    private var glideAnimator: ValueAnimator? = null
-    private val linearInterpolator = LinearInterpolator()
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!isFrameLoopRunning) return
+            val sample = glideEngine.sample(SystemClock.elapsedRealtime())
+            applyFrame(sample.latitude, sample.longitude, sample.bearingDeg)
+            if (sample.isFinished) {
+                isFrameLoopRunning = false
+            } else {
+                choreographer.postFrameCallback(this)
+            }
+        }
+    }
 
     fun onCreate(savedInstanceState: Bundle?) {
         mapView.onCreate(savedInstanceState)
@@ -80,12 +91,12 @@ class MapController(
     fun onResume() = mapView.onResume()
 
     fun onPause() {
-        cancelGlideAnimation()
+        stopFrameLoop()
         mapView.onPause()
     }
 
     fun onStop() {
-        cancelGlideAnimation()
+        stopFrameLoop()
         mapView.onStop()
     }
 
@@ -93,7 +104,7 @@ class MapController(
     fun onLowMemory() = mapView.onLowMemory()
 
     fun onDestroy() {
-        cancelGlideAnimation()
+        stopFrameLoop()
         mapView.onDestroy()
     }
 
@@ -102,6 +113,15 @@ class MapController(
     fun reloadStyle() {
         val map = mapLibreMap ?: return
         loadConfiguredStyle(map)
+    }
+
+    fun refreshRouteColor() {
+        val style = mapLibreMap?.style ?: return
+        val hex = resolveRouteHex()
+        style.getLayerAs<LineLayer>(ROUTE_GLOW_LAYER_ID)
+            ?.setProperties(PropertyFactory.lineColor(hex))
+        style.getLayerAs<LineLayer>(ROUTE_LINE_LAYER_ID)
+            ?.setProperties(PropertyFactory.lineColor(hex))
     }
 
     fun updateRoute(route: RouteSnapshot) {
@@ -118,49 +138,67 @@ class MapController(
         renderRouteOnMap(points)
     }
 
+    /** Frames the entire route inside the right half of the screen during search preview. */
+    fun fitRouteForPreview(points: List<RoutePoint>) {
+        val map = mapLibreMap ?: return
+        if (points.size < 2) return
+        val boundsBuilder = LatLngBounds.Builder()
+        for (p in points) {
+            boundsBuilder.include(LatLng(p.latitude, p.longitude))
+        }
+        val w = mapView.width
+        val h = mapView.height
+        val padLeft = (w * 0.51).toInt().coerceAtLeast(48)
+        val padRight = (w * 0.06).toInt().coerceAtLeast(36)
+        val padTop = (h * 0.12).toInt().coerceAtLeast(40)
+        val padBottom = (h * 0.26).toInt().coerceAtLeast(80)
+        isFollowingCar = false
+        onFollowStateChanged(false)
+        runCatching {
+            val baseCam = map.getCameraForLatLngBounds(
+                boundsBuilder.build(),
+                intArrayOf(padLeft, padTop, padRight, padBottom),
+                0.0,
+                0.0
+            ) ?: return
+            val cleanCam = CameraPosition.Builder(baseCam)
+                .bearing(0.0)
+                .tilt(0.0)
+                .padding(0.0, 0.0, 0.0, 0.0)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(cleanCam), 550)
+        }
+    }
+
     fun updateLocation(location: LocationSnapshot) {
         val nextLat = location.latitude ?: return
         val nextLon = location.longitude ?: return
         val nextBearing = GeoMath.normalizeDegrees(location.bearingDeg.toDouble())
 
-        val sameTarget = targetLat == nextLat &&
-            targetLon == nextLon &&
-            targetBearing == nextBearing
-        if (sameTarget) return
+        val fixTs = location.fixTimestampMs
+        val sameTarget = lastTargetLat == nextLat &&
+            lastTargetLon == nextLon &&
+            lastTargetBearing == nextBearing
+        if (sameTarget && (fixTs == 0L || fixTs == lastFixTimestampMs)) return
+
+        lastFixTimestampMs = fixTs
+        lastTargetLat = nextLat
+        lastTargetLon = nextLon
+        lastTargetBearing = nextBearing
 
         val nowMs = SystemClock.elapsedRealtime()
-        val measuredIntervalMs = if (lastUpdateRealtimeMs > 0L) {
-            (nowMs - lastUpdateRealtimeMs).coerceIn(MIN_GLIDE_MS, MAX_GLIDE_MS)
-        } else {
-            DEFAULT_GLIDE_MS
+        when (glideEngine.onNewFix(nextLat, nextLon, nextBearing, location.speedKmh, nowMs)) {
+            MapGlideEngine.FixAction.SNAP -> {
+                stopFrameLoop()
+                applyFrame(nextLat, nextLon, nextBearing)
+            }
+            MapGlideEngine.FixAction.ANIMATE -> {
+                startFrameLoop()
+            }
+            MapGlideEngine.FixAction.IDLE -> {
+                stopFrameLoop()
+            }
         }
-        lastUpdateRealtimeMs = nowMs
-
-        targetLat = nextLat
-        targetLon = nextLon
-        targetBearing = nextBearing
-
-        val startLat = currentLat
-        val startLon = currentLon
-
-        // Snap immediately on first fix or after a large jump (> 500 m)
-        if (startLat == null || startLon == null ||
-            GeoMath.haversineMeters(startLat, startLon, nextLat, nextLon) > MAX_GLIDE_JUMP_METERS
-        ) {
-            cancelGlideAnimation()
-            applyFrame(nextLat, nextLon, nextBearing)
-            return
-        }
-
-        startContinuousGlide(
-            startLat = startLat,
-            startLon = startLon,
-            startBearing = currentBearing,
-            endLat = nextLat,
-            endLon = nextLon,
-            endBearing = nextBearing,
-            durationMs = measuredIntervalMs
-        )
     }
 
     fun zoomIn() {
@@ -180,13 +218,15 @@ class MapController(
     fun recenter() {
         preferredZoom = DEFAULT_FOLLOW_ZOOM
         setFollowState(true)
-        val lat = currentLat ?: targetLat
-        val lon = currentLon ?: targetLon
+        val lat = glideEngine.currentLatitude() ?: lastTargetLat
+        val lon = glideEngine.currentLongitude() ?: lastTargetLon
         if (lat != null && lon != null) {
             val map = mapLibreMap ?: return
             isRecentering = true
             map.animateCamera(
-                CameraUpdateFactory.newCameraPosition(buildFollowCamera(lat, lon, currentBearing)),
+                CameraUpdateFactory.newCameraPosition(
+                    buildFollowCamera(lat, lon, glideEngine.currentBearing())
+                ),
                 RECENTER_ANIMATION_MS,
                 object : MapLibreMap.CancelableCallback {
                     override fun onFinish() {
@@ -203,40 +243,19 @@ class MapController(
         }
     }
 
-    private fun startContinuousGlide(
-        startLat: Double,
-        startLon: Double,
-        startBearing: Double,
-        endLat: Double,
-        endLon: Double,
-        endBearing: Double,
-        durationMs: Long
-    ) {
-        cancelGlideAnimation()
+    private fun startFrameLoop() {
+        if (isFrameLoopRunning) return
+        isFrameLoopRunning = true
+        choreographer.postFrameCallback(frameCallback)
+    }
 
-        // Shortest-arc angular delta in [-180, +180] so 355° -> 5° rotates +10°, not -350°
-        val bearingDelta = shortestAngleDelta(startBearing, endBearing)
-
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = linearInterpolator
-            addUpdateListener { anim ->
-                val t = (anim.animatedValue as Float).toDouble()
-                val lat = startLat + (endLat - startLat) * t
-                val lon = startLon + (endLon - startLon) * t
-                val bearing = GeoMath.normalizeDegrees(startBearing + bearingDelta * t)
-                applyFrame(lat, lon, bearing)
-            }
-        }
-        glideAnimator = animator
-        animator.start()
+    private fun stopFrameLoop() {
+        if (!isFrameLoopRunning) return
+        isFrameLoopRunning = false
+        choreographer.removeFrameCallback(frameCallback)
     }
 
     private fun applyFrame(lat: Double, lon: Double, bearing: Double) {
-        currentLat = lat
-        currentLon = lon
-        currentBearing = bearing
-
         carPuckSource?.setGeoJson(Point.fromLngLat(lon, lat))
         carPuckLayer?.setProperties(PropertyFactory.iconRotate(bearing.toFloat()))
 
@@ -263,18 +282,6 @@ class MapController(
             .build()
     }
 
-    private fun shortestAngleDelta(fromDeg: Double, toDeg: Double): Double {
-        var delta = (toDeg - fromDeg) % 360.0
-        if (delta > 180.0) delta -= 360.0
-        if (delta < -180.0) delta += 360.0
-        return delta
-    }
-
-    private fun cancelGlideAnimation() {
-        glideAnimator?.cancel()
-        glideAnimator = null
-    }
-
     private fun configureMapUi(map: MapLibreMap) {
         map.uiSettings.apply {
             isCompassEnabled = false
@@ -291,7 +298,19 @@ class MapController(
             }
         }
 
+        // Single tap on the map card (not pan/zoom) expands into Full-Screen Map mode
+        map.addOnMapClickListener {
+            onMapSingleTap()
+            false
+        }
+
         moveToDefaultIslamabad()
+    }
+
+    private fun resolveRouteHex(): String = when {
+        prefsStore.isVoltThemeEnabled() -> "#D4FF3F"
+        isNightUiMode() -> "#74C0FC"
+        else -> "#1D72E8"
     }
 
     private fun isNightUiMode(): Boolean {
@@ -314,10 +333,10 @@ class MapController(
         map.setStyle(styleBuilder) { style ->
             setupDriveDeckLayers(style)
             renderRouteOnMap(lastRoutePoints)
-            val lat = currentLat ?: targetLat
-            val lon = currentLon ?: targetLon
+            val lat = glideEngine.currentLatitude() ?: lastTargetLat
+            val lon = glideEngine.currentLongitude() ?: lastTargetLon
             if (lat != null && lon != null) {
-                applyFrame(lat, lon, currentBearing)
+                applyFrame(lat, lon, glideEngine.currentBearing())
             }
         }
     }
@@ -333,8 +352,8 @@ class MapController(
         val dest = points.last()
         dSource.setGeoJson(Feature.fromGeometry(Point.fromLngLat(dest.longitude, dest.latitude)))
 
-        val lat = currentLat ?: targetLat
-        val lon = currentLon ?: targetLon
+        val lat = glideEngine.currentLatitude() ?: lastTargetLat
+        val lon = glideEngine.currentLongitude() ?: lastTargetLon
         if (lat != null && lon != null) {
             renderRemainingRouteFromCar(lat, lon)
         } else {
@@ -376,7 +395,7 @@ class MapController(
                 .also { style.addSource(it) }
         routeSource = rSource
 
-        val routeHex = if (isNightUiMode()) "#74C0FC" else "#1D72E8"
+        val routeHex = resolveRouteHex()
         if (style.getLayer(ROUTE_GLOW_LAYER_ID) == null) {
             style.addLayer(
                 LineLayer(ROUTE_GLOW_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
@@ -420,8 +439,8 @@ class MapController(
             style.addImage(CAR_PUCK_IMAGE_ID, CarPuckBitmapFactory.create(context))
         }
 
-        val initialLat = currentLat ?: targetLat ?: DEFAULT_LAT
-        val initialLon = currentLon ?: targetLon ?: DEFAULT_LON
+        val initialLat = glideEngine.currentLatitude() ?: lastTargetLat ?: DEFAULT_LAT
+        val initialLon = glideEngine.currentLongitude() ?: lastTargetLon ?: DEFAULT_LON
         val initialFeature = Feature.fromGeometry(Point.fromLngLat(initialLon, initialLat))
 
         val puckSource = (style.getSource(CAR_PUCK_SOURCE_ID) as? GeoJsonSource)
@@ -435,7 +454,7 @@ class MapController(
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
-                PropertyFactory.iconRotate(currentBearing.toFloat())
+                PropertyFactory.iconRotate(glideEngine.currentBearing().toFloat())
             ).also { style.addLayer(it) }
         carPuckLayer = puckLayer
     }
@@ -477,12 +496,6 @@ class MapController(
         private const val FOLLOW_TILT_DEG = 35.0
         private const val MIN_ZOOM = 3.0
         private const val MAX_ZOOM = 19.0
-
-        // Continuous linear interpolation matching the 1 Hz GPS stream (no stop-start pauses)
-        private const val DEFAULT_GLIDE_MS = 1_000L
-        private const val MIN_GLIDE_MS = 750L
-        private const val MAX_GLIDE_MS = 1_200L
-        private const val MAX_GLIDE_JUMP_METERS = 500.0
 
         private const val RECENTER_ANIMATION_MS = 450
         private const val CONTROL_ANIMATION_MS = 250

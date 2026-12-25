@@ -77,16 +77,54 @@ class PrefsStore(context: Context) {
         prefs.edit().putBoolean(KEY_BOOT_AUTO_START, enabled).apply()
     }
 
-    fun isDarkThemeEnabled(): Boolean = prefs.getBoolean(KEY_DARK_THEME_ENABLED, true)
+    fun isDarkThemeEnabled(): Boolean {
+        val explicit = prefs.getString(KEY_APP_THEME, null)
+        return if (explicit != null) {
+            explicit != "classic_light"
+        } else {
+            prefs.getBoolean(KEY_DARK_THEME_ENABLED, true)
+        }
+    }
 
     fun setDarkThemeEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_DARK_THEME_ENABLED, enabled).apply()
+        val nextKey = if (enabled) "classic_dark" else "classic_light"
+        prefs.edit()
+            .putBoolean(KEY_DARK_THEME_ENABLED, enabled)
+            .putString(KEY_APP_THEME, nextKey)
+            .apply()
+    }
+
+    fun getAppThemeKey(): String {
+        val explicit = prefs.getString(KEY_APP_THEME, null)
+        if (explicit != null) return explicit
+        return if (prefs.getBoolean(KEY_DARK_THEME_ENABLED, true)) "classic_dark" else "classic_light"
+    }
+
+    fun setAppThemeKey(key: String) {
+        prefs.edit()
+            .putString(KEY_APP_THEME, key)
+            .putBoolean(KEY_DARK_THEME_ENABLED, key != "classic_light")
+            .apply()
+    }
+
+    fun isVoltThemeEnabled(): Boolean = getAppThemeKey() == "volt_drive"
+
+    fun getUiScaleKey(): String = prefs.getString(KEY_UI_SCALE, "car_large").orEmpty()
+
+    fun setUiScaleKey(key: String) {
+        prefs.edit().putString(KEY_UI_SCALE, key).apply()
     }
 
     fun getSpeedometerStyleKey(): String = prefs.getString(KEY_SPEEDOMETER_STYLE, "arc_ring").orEmpty()
 
     fun setSpeedometerStyleKey(key: String) {
         prefs.edit().putString(KEY_SPEEDOMETER_STYLE, key).apply()
+    }
+
+    fun getCenterPanelModeKey(): String = prefs.getString(KEY_CENTER_PANEL_MODE, "map").orEmpty()
+
+    fun setCenterPanelModeKey(key: String) {
+        prefs.edit().putString(KEY_CENTER_PANEL_MODE, key).apply()
     }
 
     fun saveWeatherCache(
@@ -145,7 +183,10 @@ class PrefsStore(context: Context) {
         private const val KEY_ORS_API_KEY = "ors_api_key"
         private const val KEY_BOOT_AUTO_START = "boot_auto_start"
         private const val KEY_DARK_THEME_ENABLED = "dark_theme_enabled"
+        private const val KEY_APP_THEME = "app_theme"
+        private const val KEY_UI_SCALE = "ui_scale"
         private const val KEY_SPEEDOMETER_STYLE = "speedometer_style"
+        private const val KEY_CENTER_PANEL_MODE = "center_panel_mode"
         private const val KEY_WEATHER_VALID = "weather_valid"
         private const val KEY_WEATHER_TEMP = "weather_temp"
         private const val KEY_WEATHER_COND = "weather_cond"

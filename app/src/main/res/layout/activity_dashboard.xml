@@ -24,6 +24,7 @@
 
         <!-- 2. Main 3-column deck (25% | 50% | 25%) -->
         <LinearLayout
+            android:id="@+id/deckRow"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="6dp"

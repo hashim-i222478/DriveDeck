@@ -58,6 +58,13 @@ class TripLogStore(context: Context) {
         return records
     }
 
+    @Synchronized
+    fun clear() {
+        runCatching {
+            if (file.exists()) file.delete()
+        }
+    }
+
     companion object {
         private const val FILE_NAME = "drivedeck_trips.tsv"
         private const val MAX_STORED_TRIPS = 100

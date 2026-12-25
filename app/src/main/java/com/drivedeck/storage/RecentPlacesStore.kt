@@ -70,9 +70,39 @@ class RecentPlacesStore(context: Context) {
         prefs.edit().remove(KEY_RECENTS).apply()
     }
 
+    fun saveShortcut(slot: String, place: PlaceResult) {
+        val obj = JSONObject().apply {
+            put("name", place.name)
+            put("subtitle", place.subtitle)
+            put("lat", place.latitude)
+            put("lon", place.longitude)
+        }
+        prefs.edit().putString(KEY_SHORTCUT_PREFIX + slot, obj.toString()).apply()
+    }
+
+    fun loadShortcut(slot: String): PlaceResult? {
+        val raw = prefs.getString(KEY_SHORTCUT_PREFIX + slot, null) ?: return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val name = obj.optString("name").takeIf { it.isNotBlank() } ?: return@runCatching null
+            val subtitle = obj.optString("subtitle")
+            val lat = obj.optDouble("lat", Double.NaN)
+            val lon = obj.optDouble("lon", Double.NaN)
+            if (!lat.isFinite() || !lon.isFinite()) return@runCatching null
+            PlaceResult(
+                name = name,
+                subtitle = subtitle,
+                latitude = lat,
+                longitude = lon,
+                source = PlaceSource.RECENT
+            )
+        }.getOrNull()
+    }
+
     companion object {
         private const val PREFS_NAME = "drivedeck_recents"
         private const val KEY_RECENTS = "recent_places_json"
+        private const val KEY_SHORTCUT_PREFIX = "shortcut_place_"
         private const val MAX_RECENTS = 15
     }
 }

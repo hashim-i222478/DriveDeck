@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/focusModeRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:clickable="true"
+    android:focusable="true"
+    android:paddingHorizontal="36dp"
+    android:paddingVertical="26dp">
+
+    <!-- Top-Left: Large 12-hour Clock with Temperature below -->
+    <LinearLayout
+        android:id="@+id/focusTopLeft"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <TextView
+            android:id="@+id/tvFocusClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:text="5:25 PM"
+            android:textColor="#F8FAFC"
+            android:textSize="34sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvFocusTemp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFeatureSettings="tnum"
+            android:text="19°C"
+            android:textColor="#9CA3AF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Top-Right: Exit Button (matching Play / Next button size) -->
+    <Button
+        android:id="@+id/btnFocusExit"
+        android:layout_width="124dp"
+        android:layout_height="64dp"
+        android:background="@drawable/bg_focus_btn_dark"
+        android:stateListAnimator="@null"
+        android:text="Exit"
+        android:textAllCaps="false"
+        android:textColor="#F8FAFC"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Center-Left: Giant Amber Speed + Limit Subtitle -->
+    <LinearLayout
+        android:id="@+id/focusSpeedGroup"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toTopOf="@id/focusBottomRow"
+        app:layout_constraintEnd_toStartOf="@id/focusRightGroup"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/focusTopLeft">
+
+        <TextView
+            android:id="@+id/tvFocusSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:includeFontPadding="false"
+            android:text="0"
+            android:textColor="#FFB347"
+            android:textSize="132sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvFocusSpeedMeta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFeatureSettings="tnum"
+            android:text="km/h · limit 60"
+            android:textColor="#9CA3AF"
+            android:textSize="22sp" />
+    </LinearLayout>
+
+    <!-- Center-Right: Next Turn Arrow + Distance + Street (or Trip summary when idle) -->
+    <LinearLayout
+        android:id="@+id/focusRightGroup"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toTopOf="@id/focusBottomRow"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/focusSpeedGroup"
+        app:layout_constraintTop_toBottomOf="@id/btnFocusExit">
+
+        <ImageView
+            android:id="@+id/ivFocusManeuver"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_turn_right"
+            app:tint="#FFB347" />
+
+        <TextView
+            android:id="@+id/tvFocusPrimaryRight"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFeatureSettings="tnum"
+            android:text="350 m"
+            android:textColor="#F8FAFC"
+            android:textSize="54sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvFocusSecondaryRight"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Jinnah Avenue"
+            android:textColor="#9CA3AF"
+            android:textSize="22sp" />
+    </LinearLayout>
+
+    <!-- Bottom Row: Track + ETA on left, Pause / Next / Full map on right -->
+    <LinearLayout
+        android:id="@+id/focusBottomRow"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="16dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvFocusTrack"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Not playing"
+                android:textColor="#F8FAFC"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvFocusSubMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:fontFeatureSettings="tnum"
+                android:maxLines="1"
+                android:text="Start Spotify or any music app"
+                android:textColor="#9CA3AF"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnFocusPlayPause"
+            android:layout_width="112dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_focus_btn_dark"
+            android:stateListAnimator="@null"
+            android:text="Pause"
+            android:textAllCaps="false"
+            android:textColor="#F8FAFC"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFocusNext"
+            android:layout_width="112dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_focus_btn_dark"
+            android:stateListAnimator="@null"
+            android:text="Next"
+            android:textAllCaps="false"
+            android:textColor="#F8FAFC"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFocusFullMap"
+            android:layout_width="134dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_focus_btn_amber"
+            android:stateListAnimator="@null"
+            android:text="Full map"
+            android:textAllCaps="false"
+            android:textColor="#090B0E"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

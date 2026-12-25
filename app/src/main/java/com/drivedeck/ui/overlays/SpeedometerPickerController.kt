@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import com.drivedeck.ui.anim.UiAnimator
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -14,7 +15,7 @@ import com.drivedeck.ui.views.SpeedometerStyle
 import com.drivedeck.ui.views.SpeedometerView
 
 /**
- * 3x2 visual preview picker letting the driver choose between all 6 speedometer styles.
+ * 4-column visual preview picker letting the driver choose between all 7 speedometer styles.
  * Triggered via long-press on the dashboard speedometer or from DriveDeck Settings.
  */
 class SpeedometerPickerController(
@@ -32,7 +33,7 @@ class SpeedometerPickerController(
         binding.btnCloseSpeedoPicker.setOnClickListener { onClose() }
 
         val active = getCurrentStyle()
-        binding.rvSpeedoStyles.layoutManager = GridLayoutManager(context, 3)
+        binding.rvSpeedoStyles.layoutManager = GridLayoutManager(context, 4)
         binding.rvSpeedoStyles.adapter = StyleAdapter(
             styles = SpeedometerStyle.entries,
             activeStyle = active,
@@ -49,7 +50,7 @@ class SpeedometerPickerController(
     ) : RecyclerView.Adapter<StyleAdapter.Holder>() {
 
         private val enterInterpolator = DecelerateInterpolator(1.6f)
-        private val animatedPositions = HashSet<Int>(6)
+        private val animatedPositions = HashSet<Int>(8)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val view = LayoutInflater.from(parent.context)
@@ -63,8 +64,13 @@ class SpeedometerPickerController(
             holder.desc.text = style.description
             holder.card.isSelected = style == activeStyle
             holder.preview.setStyle(style)
-            // Show realistic 78 km/h preview with 60 limit marker (normal accent blue for visual clarity)
-            holder.preview.setPreviewSpeed(speedKmh = 78, limitKmh = 60, isOverLimit = false)
+            // Show realistic 78 km/h preview with 60 limit marker (Limit focus highlights the over-limit alert)
+            holder.preview.setPreviewSpeed(
+                speedKmh = 78,
+                limitKmh = 60,
+                isOverLimit = style == SpeedometerStyle.LIMIT_FOCUS,
+                roadName = "Kashmir Highway"
+            )
             holder.card.setOnClickListener { onPick(style) }
 
             if (animatedPositions.add(position)) {
@@ -73,7 +79,7 @@ class SpeedometerPickerController(
                 holder.card.translationY = 16f * density
                 holder.card.scaleX = 0.95f
                 holder.card.scaleY = 0.95f
-                holder.card.animate()
+                UiAnimator.animateView(holder.card)
                     .alpha(1f)
                     .translationY(0f)
                     .scaleX(1f)

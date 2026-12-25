@@ -1,23 +1,42 @@
 package com.drivedeck.sources
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import com.drivedeck.service.MediaNotificationListener
 import com.drivedeck.state.MediaSnapshot
+import com.drivedeck.state.QueueTrack
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Pure formatting and progress-interpolation helpers for [MediaSource] (JVM unit-testable).
+ * Parsed metadata from legacy Android / AVRCP / car head-unit Bluetooth Music broadcasts.
+ */
+data class BroadcastTrackState(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val isPlaying: Boolean,
+    val durationMs: Long,
+    val positionMs: Long,
+    val updatedAtRealtimeMs: Long
+)
+
+/**
+ * Pure formatting, progress-interpolation, and broadcast-extra parsing helpers (JVM unit-testable).
  */
 object MediaFormatter {
 
@@ -51,11 +70,113 @@ object MediaFormatter {
         val clampedMs = if (durationMs > 0L) rawMs.coerceIn(0L, durationMs) else rawMs.coerceAtLeast(0L)
         return (clampedMs / 1_000L).toInt()
     }
+
+    /**
+     * Parses track metadata and play state from vendor / legacy broadcast extra maps.
+     * Supports standard `com.android.music.*`, AOSP AVRCP, and FYT/TS/TW/XYAuto car BT extras.
+     */
+    fun parseBroadcastExtras(
+        action: String,
+        extras: Map<String, Any?>,
+        previous: BroadcastTrackState?,
+        nowRealtimeMs: Long
+    ): BroadcastTrackState? {
+        fun firstString(vararg keys: String): String? {
+            for (k in keys) {
+                val v = extras[k]?.toString()?.trim()
+                if (!v.isNullOrEmpty() && !v.equals("null", ignoreCase = true)) {
+                    return v
+                }
+            }
+            return null
+        }
+
+        fun firstLong(vararg keys: String): Long? {
+            for (k in keys) {
+                when (val v = extras[k]) {
+                    is Number -> return v.toLong()
+                    is String -> v.trim().toLongOrNull()?.let { return it }
+                }
+            }
+            return null
+        }
+
+        fun resolvePlaying(): Boolean? {
+            if (action.endsWith("playbackcomplete", ignoreCase = true)) return false
+            for (k in listOf("playing", "isPlaying", "is_playing", "playstate", "play_state")) {
+                when (val v = extras[k]) {
+                    is Boolean -> return v
+                    is Number -> return v.toInt() == 1 || v.toInt() == PlaybackState.STATE_PLAYING
+                    is String -> {
+                        val lower = v.trim().lowercase()
+                        if (lower == "true" || lower == "1" || lower == "playing" || lower == "play") return true
+                        if (lower == "false" || lower == "0" || lower == "paused" || lower == "pause" || lower == "stopped") return false
+                    }
+                }
+            }
+            for (k in listOf("state", "status", "android.bluetooth.profile.extra.STATE")) {
+                when (val v = extras[k]) {
+                    is Number -> {
+                        val code = v.toInt()
+                        if (code == PlaybackState.STATE_PLAYING || code == 10) return true // 10 = A2dpSink STATE_PLAYING
+                        if (code == PlaybackState.STATE_PAUSED || code == PlaybackState.STATE_STOPPED || code == 11) return false
+                    }
+                    is String -> {
+                        val lower = v.trim().lowercase()
+                        if (lower.contains("play")) return true
+                        if (lower.contains("pause") || lower.contains("stop")) return false
+                    }
+                }
+            }
+            return null
+        }
+
+        val title = firstString(
+            "track", "title", "song", "music_name", "musicName", "name",
+            "id3_title", "bt_title", "media_title", "TRACK"
+        ) ?: previous?.title
+
+        if (title.isNullOrBlank()) return null
+
+        val artist = firstString(
+            "artist", "singer", "artist_name", "artistName", "id3_artist", "bt_artist", "ARTIST"
+        ) ?: if (title == previous?.title) previous.artist else ""
+
+        val album = firstString(
+            "album", "album_name", "albumName", "id3_album", "bt_album", "ALBUM"
+        ) ?: if (title == previous?.title) previous.album else ""
+
+        val playing = resolvePlaying() ?: previous?.isPlaying ?: true
+        val rawDuration = firstLong("duration", "total_time", "totalTime", "length")
+            ?: if (title == previous?.title) previous.durationMs else 0L
+        val rawPosition = firstLong("position", "cur_time", "curTime", "elapsed")
+            ?: if (title == previous?.title) previous.positionMs else 0L
+
+        // Normalize seconds vs milliseconds if a vendor broadcasts seconds (e.g. 220 instead of 220000)
+        val durationMs = if (rawDuration in 1L..999L) rawDuration * 1_000L else rawDuration.coerceAtLeast(0L)
+        val positionMs = if (rawPosition in 1L..999L && rawDuration in 1L..999L) {
+            rawPosition * 1_000L
+        } else {
+            rawPosition.coerceAtLeast(0L)
+        }
+
+        return BroadcastTrackState(
+            title = title,
+            artist = artist,
+            album = album,
+            isPlaying = playing,
+            durationMs = durationMs,
+            positionMs = positionMs,
+            updatedAtRealtimeMs = nowRealtimeMs
+        )
+    }
 }
 
 /**
- * Observes the active Android media session via [MediaSessionManager] + [MediaNotificationListener]
- * and exposes live track metadata, downscaled album artwork, interpolated progress, and transport controls.
+ * 3-tier media source designed for aftermarket Android car panels:
+ * 1. Standard Android [MediaSessionManager] (Spotify, YouTube, YouTube Music, local players)
+ * 2. BroadcastReceiver fallback for legacy Android, AOSP AVRCP Sink, and car head-unit BT Music apps
+ * 3. Active audio stream fallback ([AudioManager.isMusicActive]) + hardware media key dispatch
  */
 class MediaSource(
     private val context: Context,
@@ -69,9 +190,16 @@ class MediaSource(
         ComponentName(context, MediaNotificationListener::class.java)
 
     private var isRegistered = false
+    private var isBroadcastRegistered = false
     private var activeController: MediaController? = null
     private var cachedArtwork: Bitmap? = null
     private var cachedArtworkKey: String? = null
+    private var cachedQueue: List<QueueTrack> = emptyList()
+    private var shuffleVisualState: Boolean = false
+    private var repeatVisualState: Boolean = false
+
+    @Volatile
+    private var broadcastTrack: BroadcastTrackState? = null
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         bindBestController(controllers.orEmpty())
@@ -87,12 +215,25 @@ class MediaSource(
             onStateChanged()
         }
 
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            updateCachedQueue(queue)
+            onStateChanged()
+        }
+
         override fun onSessionDestroyed() {
             refreshSessions()
         }
     }
 
+    private val mediaBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            handleMediaBroadcast(action, intent)
+        }
+    }
+
     fun start() {
+        registerBroadcastReceiver()
         refreshSessions()
     }
 
@@ -100,6 +241,10 @@ class MediaSource(
         if (isRegistered) {
             runCatching { mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
             isRegistered = false
+        }
+        if (isBroadcastRegistered) {
+            runCatching { context.unregisterReceiver(mediaBroadcastReceiver) }
+            isBroadcastRegistered = false
         }
         detachActiveController()
     }
@@ -113,8 +258,13 @@ class MediaSource(
 
     /** Re-checks permission and active sessions (safe to call on Activity resume). */
     fun refreshSessions() {
+        registerBroadcastReceiver()
         if (!hasNotificationAccess()) {
-            stop()
+            if (isRegistered) {
+                runCatching { mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
+                isRegistered = false
+            }
+            detachActiveController()
             onStateChanged()
             return
         }
@@ -139,7 +289,7 @@ class MediaSource(
 
     fun playPause() {
         val controller = activeController
-        if (controller != null) {
+        if (controller != null && !shouldPreferBroadcast()) {
             val state = controller.playbackState?.state
             if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
                 controller.transportControls.pause()
@@ -149,11 +299,28 @@ class MediaSource(
             return
         }
         dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        broadcastTrack?.let { current ->
+            val nowMs = SystemClock.elapsedRealtime()
+            val currentPosMs = MediaFormatter.computePositionSeconds(
+                basePositionMs = current.positionMs,
+                lastUpdateRealtimeMs = current.updatedAtRealtimeMs,
+                playbackSpeed = 1f,
+                isPlaying = current.isPlaying,
+                durationMs = current.durationMs,
+                nowRealtimeMs = nowMs
+            ) * 1_000L
+            broadcastTrack = current.copy(
+                positionMs = currentPosMs,
+                isPlaying = !current.isPlaying,
+                updatedAtRealtimeMs = nowMs
+            )
+            onStateChanged()
+        }
     }
 
     fun skipNext() {
         val controller = activeController
-        if (controller != null) {
+        if (controller != null && !shouldPreferBroadcast()) {
             controller.transportControls.skipToNext()
         } else {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
@@ -162,14 +329,98 @@ class MediaSource(
 
     fun skipPrevious() {
         val controller = activeController
-        if (controller != null) {
+        if (controller != null && !shouldPreferBroadcast()) {
             controller.transportControls.skipToPrevious()
         } else {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
         }
     }
 
+    fun seekToSeconds(positionSec: Int) {
+        val controller = activeController ?: return
+        runCatching {
+            controller.transportControls.seekTo(positionSec.coerceAtLeast(0) * 1_000L)
+        }
+    }
+
+    fun skipToQueueItem(queueId: Long) {
+        val controller = activeController ?: return
+        runCatching {
+            controller.transportControls.skipToQueueItem(queueId)
+        }
+    }
+
+    fun toggleShuffle(): Boolean {
+        val handled = triggerMatchingCustomAction("shuffle")
+        if (handled) {
+            shuffleVisualState = !shuffleVisualState
+            onStateChanged()
+        }
+        return handled
+    }
+
+    fun toggleRepeat(): Boolean {
+        val handled = triggerMatchingCustomAction("repeat")
+        if (handled) {
+            repeatVisualState = !repeatVisualState
+            onStateChanged()
+        }
+        return handled
+    }
+
+    private fun triggerMatchingCustomAction(keyword: String): Boolean {
+        val controller = activeController ?: return false
+        val actions = controller.playbackState?.customActions.orEmpty()
+        val match = actions.firstOrNull { action ->
+            action.action.contains(keyword, ignoreCase = true) ||
+                action.name.toString().contains(keyword, ignoreCase = true)
+        } ?: return false
+        return runCatching {
+            controller.transportControls.sendCustomAction(match, match.extras)
+            true
+        }.getOrDefault(false)
+    }
+
     fun snapshot(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): MediaSnapshot {
+        val controller = activeController
+        val sessionPlaying = isControllerPlaying(controller)
+        val bTrack = broadcastTrack
+
+        // Tier 1: Active MediaSession playing (Spotify, YouTube, YT Music, VLC, etc.)
+        if (controller != null && sessionPlaying) {
+            return buildControllerSnapshot(controller, nowRealtimeMs)
+        }
+
+        // Tier 2: Car Head-Unit / Legacy Bluetooth Music broadcast actively playing
+        if (bTrack != null && bTrack.isPlaying) {
+            return buildBroadcastSnapshot(bTrack, nowRealtimeMs)
+        }
+
+        // Tier 1 (paused): Paused MediaSession if available
+        if (controller != null) {
+            return buildControllerSnapshot(controller, nowRealtimeMs)
+        }
+
+        // Tier 2 (paused): Last received Bluetooth/legacy broadcast track
+        if (bTrack != null) {
+            return buildBroadcastSnapshot(bTrack, nowRealtimeMs)
+        }
+
+        // Tier 3: Audio stream active (e.g. proprietary panel BT Music / Radio app with no MediaSession)
+        val musicStreamActive = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+        if (musicStreamActive) {
+            return MediaSnapshot(
+                title = "Bluetooth / Car Audio",
+                subtitle = "Playing via panel · Tap to open player",
+                positionSec = 0,
+                durationSec = 0,
+                isPlaying = true,
+                activePackageName = null,
+                artwork = null,
+                requiresNotificationAccess = false
+            )
+        }
+
         if (!hasNotificationAccess()) {
             return MediaSnapshot(
                 title = "Enable Media Access",
@@ -183,9 +434,9 @@ class MediaSource(
             )
         }
 
-        val controller = activeController ?: return MediaSnapshot(
+        return MediaSnapshot(
             title = "Not playing",
-            subtitle = "Start Spotify or any music app",
+            subtitle = "Start Spotify, BT Music, or any player",
             positionSec = 0,
             durationSec = 0,
             isPlaying = false,
@@ -193,7 +444,22 @@ class MediaSource(
             artwork = null,
             requiresNotificationAccess = false
         )
+    }
 
+    private fun shouldPreferBroadcast(): Boolean {
+        val bTrack = broadcastTrack ?: return false
+        return bTrack.isPlaying && !isControllerPlaying(activeController)
+    }
+
+    private fun isControllerPlaying(controller: MediaController?): Boolean {
+        val st = controller?.playbackState?.state ?: return false
+        return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+    }
+
+    private fun buildControllerSnapshot(
+        controller: MediaController,
+        nowRealtimeMs: Long
+    ): MediaSnapshot {
         val meta = controller.metadata
         val playback = controller.playbackState
 
@@ -233,14 +499,98 @@ class MediaSource(
             isPlaying = isPlaying,
             activePackageName = controller.packageName,
             artwork = cachedArtwork,
+            requiresNotificationAccess = false,
+            queue = cachedQueue,
+            shuffleEnabled = shuffleVisualState,
+            repeatEnabled = repeatVisualState
+        )
+    }
+
+    private fun buildBroadcastSnapshot(
+        track: BroadcastTrackState,
+        nowRealtimeMs: Long
+    ): MediaSnapshot {
+        val subtitle = MediaFormatter.formatSubtitle(track.artist, track.album)
+            .ifEmpty { "Bluetooth Audio" }
+        val positionSec = MediaFormatter.computePositionSeconds(
+            basePositionMs = track.positionMs,
+            lastUpdateRealtimeMs = track.updatedAtRealtimeMs,
+            playbackSpeed = 1f,
+            isPlaying = track.isPlaying,
+            durationMs = track.durationMs,
+            nowRealtimeMs = nowRealtimeMs
+        )
+        return MediaSnapshot(
+            title = track.title,
+            subtitle = subtitle,
+            positionSec = positionSec,
+            durationSec = (track.durationMs / 1_000L).toInt(),
+            isPlaying = track.isPlaying,
+            activePackageName = null,
+            artwork = null,
             requiresNotificationAccess = false
         )
+    }
+
+    private fun registerBroadcastReceiver() {
+        if (isBroadcastRegistered) return
+        val filter = IntentFilter().apply {
+            for (action in CAR_MEDIA_BROADCAST_ACTIONS) {
+                addAction(action)
+            }
+        }
+        val ok = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(mediaBroadcastReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(mediaBroadcastReceiver, filter)
+            }
+            true
+        }.getOrDefault(false)
+        isBroadcastRegistered = ok
+    }
+
+    private fun handleMediaBroadcast(action: String, intent: Intent) {
+        val extrasMap = HashMap<String, Any?>()
+        val bundle = intent.extras
+        if (bundle != null) {
+            for (key in bundle.keySet()) {
+                @Suppress("DEPRECATION")
+                val value = runCatching { bundle.get(key) }.getOrNull()
+                if (value is MediaMetadata) {
+                    extrasMap["title"] = value.getString(MediaMetadata.METADATA_KEY_TITLE)
+                        ?: value.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                    extrasMap["artist"] = value.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                        ?: value.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                    extrasMap["album"] = value.getString(MediaMetadata.METADATA_KEY_ALBUM)
+                    extrasMap["duration"] = value.getLong(MediaMetadata.METADATA_KEY_DURATION)
+                } else if (value is PlaybackState) {
+                    extrasMap["state"] = value.state
+                    extrasMap["position"] = value.position
+                } else {
+                    extrasMap[key] = value
+                }
+            }
+        }
+
+        val parsed = MediaFormatter.parseBroadcastExtras(
+            action = action,
+            extras = extrasMap,
+            previous = broadcastTrack,
+            nowRealtimeMs = SystemClock.elapsedRealtime()
+        )
+        if (parsed != null) {
+            broadcastTrack = parsed
+            onStateChanged()
+        }
     }
 
     private fun bindBestController(controllers: List<MediaController>) {
         val chosen = pickPrimaryController(controllers)
         if (chosen?.sessionToken == activeController?.sessionToken) {
             updateCachedArtwork(chosen?.metadata)
+            updateCachedQueue(chosen?.queue)
             onStateChanged()
             return
         }
@@ -249,6 +599,7 @@ class MediaSource(
         activeController = chosen
         chosen?.registerCallback(controllerCallback)
         updateCachedArtwork(chosen?.metadata)
+        updateCachedQueue(chosen?.queue)
         onStateChanged()
     }
 
@@ -259,6 +610,26 @@ class MediaSource(
         activeController = null
         cachedArtwork = null
         cachedArtworkKey = null
+        cachedQueue = emptyList()
+        shuffleVisualState = false
+        repeatVisualState = false
+    }
+
+    private fun updateCachedQueue(rawQueue: List<MediaSession.QueueItem>?) {
+        if (rawQueue.isNullOrEmpty()) {
+            cachedQueue = emptyList()
+            return
+        }
+        val parsed = ArrayList<QueueTrack>(rawQueue.size.coerceAtMost(MAX_QUEUE_ITEMS))
+        for (item in rawQueue) {
+            if (parsed.size >= MAX_QUEUE_ITEMS) break
+            val desc = item.description ?: continue
+            val t = desc.title?.toString()?.trim().orEmpty()
+            if (t.isEmpty()) continue
+            val sub = desc.subtitle?.toString()?.trim().orEmpty()
+            parsed.add(QueueTrack(queueId = item.queueId, title = t, subtitle = sub))
+        }
+        cachedQueue = parsed
     }
 
     private fun pickPrimaryController(controllers: List<MediaController>): MediaController? {
@@ -325,5 +696,32 @@ class MediaSource(
 
     companion object {
         private const val MAX_ARTWORK_PX = 320
+        private const val MAX_QUEUE_ITEMS = 12
+
+        private val CAR_MEDIA_BROADCAST_ACTIONS = listOf(
+            // Standard Android legacy media player broadcasts
+            "com.android.music.metachanged",
+            "com.android.music.playstatechanged",
+            "com.android.music.playbackcomplete",
+            "com.android.music.queuechanged",
+            "com.android.music.updateprogress",
+            // AOSP Android Automotive / AVRCP Controller & A2DP Sink
+            "android.bluetooth.avrcp-controller.profile.action.TRACK_EVENT",
+            "android.bluetooth.a2dp-sink.profile.action.PLAYING_STATE_CHANGED",
+            // Common aftermarket Android car panel Bluetooth Music apps (FYT/SYU, TS, TW, XYAuto, QF, NWD, Autochips)
+            "com.syu.bt.ACTION_BT_MUSIC_INFO",
+            "com.syu.music.metachanged",
+            "com.tw.bt.ACTION_BT_MUSIC_INFO",
+            "com.tw.bt.music",
+            "com.ts.bt.ACTION_BT_MUSIC_INFO",
+            "com.ts.bt.music",
+            "com.xyauto.bt.ACTION_BT_MUSIC_INFO",
+            "com.xyauto.bt.music",
+            "com.qf.bt.music",
+            "com.forfan.bt.music",
+            "com.car.bt.music",
+            "com.nwd.action.ACTION_BT_MUSIC_INFO",
+            "com.autochips.bluetooth.BtMusicActivity.PLAY_STATE"
+        )
     }
 }

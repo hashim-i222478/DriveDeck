@@ -30,17 +30,27 @@ class TripStats(
 ) {
     private var distanceMeters: Double = initialDistanceMeters.coerceAtLeast(0.0)
     private var movingTimeMs: Long = initialMovingTimeMs.coerceAtLeast(0L)
+    private var stoppedTimeMs: Long = 0L
     private var maxSpeedKmh: Int = initialMaxSpeedKmh.coerceAtLeast(0)
     private var startedAtEpochMs: Long = initialStartedAtEpochMs
 
     private var lastMovingFix: FilteredFix? = null
+    private var lastStationaryElapsedMs: Long = 0L
 
     fun onFix(fix: FilteredFix) {
         if (!fix.isMoving) {
             // Break the segment while stationary so GPS drift at red lights cannot add distance
             lastMovingFix = null
+            if ((distanceMeters > 0.0 || movingTimeMs > 0L) && lastStationaryElapsedMs > 0L) {
+                val dtMs = fix.elapsedRealtimeMs - lastStationaryElapsedMs
+                if (dtMs in MIN_DELTA_MS..MAX_DELTA_MS) {
+                    stoppedTimeMs += dtMs
+                }
+            }
+            lastStationaryElapsedMs = fix.elapsedRealtimeMs
             return
         }
+        lastStationaryElapsedMs = 0L
 
         if (fix.displaySpeedKmh > maxSpeedKmh) {
             maxSpeedKmh = fix.displaySpeedKmh
@@ -79,7 +89,8 @@ class TripStats(
             distanceKm = distanceKm,
             averageSpeedKmh = avgKmh,
             maxSpeedKmh = maxSpeedKmh,
-            movingTimeMinutes = (movingTimeMs / 60_000L).toInt()
+            movingTimeMinutes = (movingTimeMs / 60_000L).toInt(),
+            stoppedTimeMinutes = (stoppedTimeMs / 60_000L).toInt()
         )
     }
 
@@ -105,9 +116,11 @@ class TripStats(
     fun reset(nowEpochMs: Long = System.currentTimeMillis()) {
         distanceMeters = 0.0
         movingTimeMs = 0L
+        stoppedTimeMs = 0L
         maxSpeedKmh = 0
         startedAtEpochMs = nowEpochMs
         lastMovingFix = null
+        lastStationaryElapsedMs = 0L
     }
 
     companion object {

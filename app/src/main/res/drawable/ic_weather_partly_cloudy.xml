@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sun peeking top-right -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M15.8,8.5m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M15.8,2.8V4.1M21.5,8.5H20.2M19.8,4.5L18.9,5.4"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <!-- Foreground cloud -->
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="@color/text_primary"
+        android:pathData="M7.2,19H16.6C18.48,19 20,17.48 20,15.6C20,13.84 18.66,12.39 16.95,12.22C16.34,9.8 14.15,8 11.55,8C8.48,8 6,10.48 6,13.55C6,13.71 6.01,13.86 6.02,14.01C4.6,14.42 3.55,15.72 3.55,17.28C3.55,18.23 5.25,19 7.2,19Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7.2,19H16.6C18.48,19 20,17.48 20,15.6C20,13.84 18.66,12.39 16.95,12.22C16.34,9.8 14.15,8 11.55,8C8.48,8 6,10.48 6,13.55C6,13.71 6.01,13.86 6.02,14.01C4.6,14.42 3.55,15.72 3.55,17.28C3.55,18.85 5.25,19 7.2,19Z"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+</vector>

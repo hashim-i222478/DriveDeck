@@ -19,19 +19,19 @@
         android:orientation="horizontal"
         android:paddingHorizontal="14dp">
 
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_search" />
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:text="@string/hint_where_to"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="@string/hint_where_to"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp" />
     </LinearLayout>
 
     <!-- Center (50%): 6 Dock Mode Buttons -->
@@ -54,8 +54,8 @@
 
             <ImageView
                 android:id="@+id/ivDockMap"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_map" />
 
@@ -66,7 +66,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_map"
                 android:textColor="@color/accent_blue"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -79,8 +80,8 @@
 
             <ImageView
                 android:id="@+id/ivDockMedia"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_media" />
 
@@ -91,7 +92,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_media"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -104,8 +106,8 @@
 
             <ImageView
                 android:id="@+id/ivDockPhone"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_phone" />
 
@@ -116,7 +118,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_phone"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -129,8 +132,8 @@
 
             <ImageView
                 android:id="@+id/ivDockVehicle"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_vehicle" />
 
@@ -141,7 +144,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_vehicle"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -154,8 +158,8 @@
 
             <ImageView
                 android:id="@+id/ivDockApps"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_apps" />
 
@@ -166,7 +170,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_apps"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -179,8 +184,8 @@
 
             <ImageView
                 android:id="@+id/ivDockSettings"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_nav_settings" />
 
@@ -191,7 +196,8 @@
                 android:layout_marginTop="3dp"
                 android:text="@string/dock_settings"
                 android:textColor="@color/text_secondary"
-                android:textSize="10sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
@@ -225,10 +231,11 @@
 
         <TextView
             android:id="@+id/tvVolumeValue"
-            android:layout_width="24dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum"
             android:gravity="end"
+            android:minWidth="28dp"
             android:text="14"
             android:textColor="@color/text_primary"
             android:textSize="13sp"

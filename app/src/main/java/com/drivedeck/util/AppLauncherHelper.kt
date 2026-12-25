@@ -54,6 +54,39 @@ object AppLauncherHelper {
         }.getOrDefault(false)
     }
 
+    /**
+     * Attempts to launch the car panel's native Bluetooth Music app (FYT/SYU, TS, TW, XYAuto, etc.)
+     * so the MCU switches its audio channel to phone Bluetooth streaming.
+     */
+    fun launchCarBluetoothMusicApp(context: Context): Boolean {
+        val knownPackages = listOf(
+            "com.syu.bt",
+            "com.ts.bt",
+            "com.tw.bt",
+            "com.xyauto.bt",
+            "com.qf.bt",
+            "com.forfan.bt",
+            "com.nwd.bt",
+            "com.autochips.bluetooth"
+        )
+        for (pkg in knownPackages) {
+            if (launchPackage(context, pkg)) return true
+        }
+        val apps = loadLaunchableApps(context)
+        val btApp = apps.firstOrNull { app ->
+            val lower = app.label.lowercase()
+            lower.contains("bt music") ||
+                lower.contains("bluetooth music") ||
+                lower.contains("bluetooth audio") ||
+                lower.contains("a2dp")
+        } ?: apps.firstOrNull { app ->
+            val lower = app.label.lowercase()
+            val pkg = app.packageName.lowercase()
+            lower == "bluetooth" || pkg.contains(".bt") || pkg.contains("btmusic")
+        }
+        return btApp != null && launchPackage(context, btApp.packageName)
+    }
+
     fun launchDialer(context: Context): Boolean {
         val dialIntent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {

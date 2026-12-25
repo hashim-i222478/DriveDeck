@@ -6,12 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
@@ -19,7 +22,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
@@ -32,12 +34,19 @@ import com.drivedeck.service.DriveDeckService
 import com.drivedeck.state.DashboardState
 import com.drivedeck.storage.PrefsStore
 import com.drivedeck.storage.RecentPlacesStore
+import com.drivedeck.ui.anim.UiAnimator
 import com.drivedeck.ui.map.MapController
 import com.drivedeck.ui.overlays.AppsDrawerController
+import com.drivedeck.ui.overlays.FocusModeController
+import com.drivedeck.ui.overlays.MusicFullscreenController
+import com.drivedeck.ui.overlays.ResetTripDialogController
 import com.drivedeck.ui.overlays.SearchOverlayController
 import com.drivedeck.ui.overlays.SettingsDiagnosticsController
 import com.drivedeck.ui.overlays.SpeedometerPickerController
+import com.drivedeck.ui.overlays.ThemedDialogHelper
+import com.drivedeck.ui.overlays.ThemedDialogOption
 import com.drivedeck.ui.overlays.VehicleOverlayController
+import com.drivedeck.ui.overlays.VoltMusicController
 import com.drivedeck.ui.views.SpeedometerStyle
 import com.drivedeck.util.AppLauncherHelper
 import com.drivedeck.util.VolumeController
@@ -62,8 +71,16 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var vehicleController: VehicleOverlayController
     private lateinit var searchController: SearchOverlayController
     private lateinit var speedometerPickerController: SpeedometerPickerController
+    private lateinit var resetTripDialogController: ResetTripDialogController
+    private lateinit var musicFullscreenController: MusicFullscreenController
+    private lateinit var voltMusicController: VoltMusicController
+    private lateinit var focusModeController: FocusModeController
 
     private var activeTab: DockTab = DockTab.MAP
+    private var activeTheme: AppTheme = AppTheme.CLASSIC_DARK
+    private var activeCenterMode: CenterPanelMode = CenterPanelMode.MAP
+    private var isFullscreenMap: Boolean = false
+    private var isVoltTripExpanded: Boolean = false
     private var isClosingOverlay: Boolean = false
     private var currentState: DashboardState = DashboardState.initialLive()
     private val overlayEnterInterpolator = DecelerateInterpolator(1.6f)
@@ -77,8 +94,16 @@ class DashboardActivity : AppCompatActivity() {
         renderer.render(state)
         mapController.updateLocation(state.location)
         mapController.updateRoute(state.route)
-        if (activeTab == DockTab.VEHICLE) {
-            vehicleController.updateState(state)
+        vehicleController.updateState(state)
+        if (activeTab == DockTab.MEDIA) {
+            musicFullscreenController.updateState(state)
+            voltMusicController.updateState(state)
+        }
+        if (focusModeController.isActive()) {
+            focusModeController.updateState(state)
+        }
+        if (searchController.isActive()) {
+            searchController.updateRouteState(state.route)
         }
     }
 
@@ -125,8 +150,13 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(UiScale.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         binding = ActivityDashboardBinding.inflate(layoutInflater)
@@ -139,14 +169,24 @@ class DashboardActivity : AppCompatActivity() {
             context = this,
             mapView = binding.panelCenter.mapView,
             prefsStore = prefsStore,
-            onFollowStateChanged = { following -> updateRecenterButtonStyle(following) }
+            onFollowStateChanged = { following -> updateRecenterButtonStyle(following) },
+            onMapSingleTap = {
+                if (!isFullscreenMap && binding.overlayHost.visibility != View.VISIBLE) {
+                    enterFullscreenMap()
+                }
+            }
         )
         mapController.onCreate(savedInstanceState)
 
         volumeController = VolumeController(
             context = this,
             seekBar = binding.bottomDock.seekBarVolume,
-            valueLabel = binding.bottomDock.tvVolumeValue
+            valueLabel = binding.bottomDock.tvVolumeValue,
+            onVolumeSynced = {
+                if (activeTab == DockTab.MEDIA) {
+                    musicFullscreenController.syncVolumeLabel()
+                }
+            }
         )
         appsDrawerController = AppsDrawerController(
             context = this,
@@ -156,15 +196,11 @@ class DashboardActivity : AppCompatActivity() {
         settingsController = SettingsDiagnosticsController(
             context = this,
             prefsStore = prefsStore,
-            onThemeToggled = { nextDark -> applyAppTheme(nextDark) },
+            onAppThemeSelected = { chosen -> applyAppTheme(chosen) },
+            onUiScaleChanged = { applyUiScaleChange() },
             onOpenSpeedometerPicker = { openSpeedometerStylePicker() },
             onMapStylePreferenceChanged = { mapController.reloadStyle() },
-            onOpenTripHistory = {
-                showOverlay(
-                    DockTab.SETTINGS,
-                    vehicleController.createView(binding.overlayHost, currentState)
-                )
-            },
+            onOpenTripHistory = { openTripsOverlay() },
             onClose = { closeOverlay() }
         )
         speedometerPickerController = SpeedometerPickerController(
@@ -174,11 +210,12 @@ class DashboardActivity : AppCompatActivity() {
                 prefsStore.setSpeedometerStyleKey(chosen.storageKey)
                 val speedo = binding.panelLeft.speedometerView
                 speedo.setStyle(chosen)
-                speedo.animate().cancel()
+                renderer.render(currentState)
+                UiAnimator.cancel(speedo)
                 speedo.alpha = 0.45f
                 speedo.scaleX = 0.90f
                 speedo.scaleY = 0.90f
-                speedo.animate()
+                UiAnimator.animateView(speedo)
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
@@ -192,9 +229,77 @@ class DashboardActivity : AppCompatActivity() {
         )
         vehicleController = VehicleOverlayController(
             context = this,
+            prefsStore = prefsStore,
             onResetTrip = { driveDeckService?.saveAndResetTrip() },
             getSavedTrips = { driveDeckService?.getSavedTrips().orEmpty() },
+            onClearHistory = { driveDeckService?.clearSavedTrips() },
             onClose = { closeOverlay() }
+        )
+        resetTripDialogController = ResetTripDialogController(
+            context = this,
+            onConfirmReset = {
+                val saved = driveDeckService?.saveAndResetTrip()
+                closeOverlay()
+                val msg = if (saved != null) {
+                    String.format(Locale.US, "Saved %.1f km trip and reset", saved.distanceKm)
+                } else {
+                    "Trip stats reset"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            },
+            onCancel = { closeOverlay() }
+        )
+        musicFullscreenController = MusicFullscreenController(
+            context = this,
+            onHome = { closeOverlay() },
+            onOpenSourcePlayer = { openActiveMediaAppOrPrompt() },
+            onPlayPause = {
+                if (currentState.media.requiresNotificationAccess) {
+                    openNotificationAccessPrompt()
+                } else {
+                    driveDeckService?.mediaPlayPause()
+                }
+            },
+            onNext = { driveDeckService?.mediaNext() },
+            onPrevious = { driveDeckService?.mediaPrevious() },
+            onSeekToSeconds = { sec -> driveDeckService?.mediaSeekTo(sec) },
+            onToggleShuffle = { driveDeckService?.mediaToggleShuffle() == true },
+            onToggleRepeat = { driveDeckService?.mediaToggleRepeat() == true },
+            onSkipToQueueItem = { id -> driveDeckService?.mediaSkipToQueueItem(id) },
+            onVolumeChanged = { volumeController.syncFromSystem() }
+        )
+        voltMusicController = VoltMusicController(
+            context = this,
+            onHome = { closeOverlay() },
+            onOpenSourcePlayer = { openActiveMediaAppOrPrompt() },
+            onPlayPause = {
+                if (currentState.media.requiresNotificationAccess) {
+                    openNotificationAccessPrompt()
+                } else {
+                    driveDeckService?.mediaPlayPause()
+                }
+            },
+            onNext = { driveDeckService?.mediaNext() },
+            onPrevious = { driveDeckService?.mediaPrevious() },
+            onSeekToSeconds = { sec -> driveDeckService?.mediaSeekTo(sec) },
+            onSkipToQueueItem = { id -> driveDeckService?.mediaSkipToQueueItem(id) },
+            onVolumeChanged = { volumeController.syncFromSystem() }
+        )
+        focusModeController = FocusModeController(
+            context = this,
+            onExitToDashboard = { closeOverlay() },
+            onOpenFullMap = {
+                closeOverlay()
+                enterFullscreenMap()
+            },
+            onPlayPause = {
+                if (currentState.media.requiresNotificationAccess) {
+                    openNotificationAccessPrompt()
+                } else {
+                    driveDeckService?.mediaPlayPause()
+                }
+            },
+            onNext = { driveDeckService?.mediaNext() }
         )
         searchController = SearchOverlayController(
             context = this,
@@ -202,12 +307,28 @@ class DashboardActivity : AppCompatActivity() {
             getBiasCoordinates = {
                 Pair(currentState.location.latitude, currentState.location.longitude)
             },
-            onDestinationSelected = { destination ->
-                closeOverlay()
+            onPreviewDestination = { destination ->
                 driveDeckService?.startNavigation(destination)
             },
-            onClose = { closeOverlay() }
+            onCancelPreview = {
+                driveDeckService?.stopNavigation()
+                mapController.recenter()
+            },
+            onConfirmStart = {
+                closeOverlay()
+                mapController.recenter()
+            },
+            onClose = { hadUnconfirmedPreview ->
+                if (hadUnconfirmedPreview) {
+                    driveDeckService?.stopNavigation()
+                    mapController.recenter()
+                }
+                closeOverlay()
+            }
         )
+        searchController.setRoutePreviewFitter { points ->
+            mapController.fitRouteForPreview(points)
+        }
 
         setupInteractions()
         setupBackNavigation()
@@ -215,6 +336,9 @@ class DashboardActivity : AppCompatActivity() {
         binding.panelLeft.speedometerView.setStyle(
             SpeedometerStyle.fromKey(prefsStore.getSpeedometerStyleKey())
         )
+        activeTheme = AppTheme.fromKey(prefsStore.getAppThemeKey())
+        activeCenterMode = CenterPanelMode.fromKey(prefsStore.getCenterPanelModeKey())
+        applyThemeLayout()
         renderer.highlightDockTab(DockTab.MAP)
         renderer.render(currentState)
         updateRecenterButtonStyle(following = true)
@@ -277,12 +401,26 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> volumeController.syncSoon()
+        }
+        return handled
+    }
+
     private fun updateRecenterButtonStyle(following: Boolean) {
         val tint = ContextCompat.getColor(
             this,
             if (following) R.color.accent_blue else R.color.text_secondary
         )
         binding.panelCenter.btnRecenter.setColorFilter(tint)
+        binding.panelCenter.fullMapHud.btnFullRecenter.setColorFilter(tint)
+        binding.panelCenter.voltHud.btnVoltRecenter.setColorFilter(
+            if (following) Color.parseColor("#D4FF3F") else Color.parseColor("#9CA3AF")
+        )
     }
 
     private fun requestRequiredPermissionsIfNeeded() {
@@ -335,14 +473,101 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyAppTheme(isDark: Boolean) {
-        // Tear down MapView's GL TextureView cleanly before Activity theme recreation
+    private fun applyAppTheme(chosen: AppTheme) {
+        val currentNight = AppCompatDelegate.getDefaultNightMode() == AppCompatDelegate.MODE_NIGHT_YES ||
+            activeTheme.usesNightMode
+        activeTheme = chosen
+
+        if (chosen.usesNightMode == currentNight) {
+            // Same Day/Night mode (e.g. Classic Dark <-> Volt Drive): switch layout cleanly without GL teardown
+            closeOverlay()
+            applyThemeLayout()
+            mapController.refreshRouteColor()
+            renderer.render(currentState)
+            return
+        }
+
+        // Crossing Day/Night boundary: tear down MapView's GL TextureView cleanly before Activity recreation
         closeOverlay()
         binding.panelCenter.mapView.visibility = View.GONE
         binding.root.post {
             AppCompatDelegate.setDefaultNightMode(
-                if (isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+                if (chosen.usesNightMode) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
             )
+        }
+    }
+
+    private fun applyUiScaleChange() {
+        closeOverlay()
+        binding.panelCenter.mapView.visibility = View.GONE
+        binding.root.post {
+            recreate()
+        }
+    }
+
+    private fun applyThemeLayout() {
+        val isVolt = activeTheme == AppTheme.VOLT_DRIVE
+        renderer.setVoltMode(isVolt)
+
+        if (isVolt) {
+            isFullscreenMap = false
+            renderer.setFullscreenMap(false)
+            renderer.setCenterPanelMode(CenterPanelMode.MAP)
+
+            binding.topBar.root.visibility = View.GONE
+            binding.panelLeft.root.visibility = View.GONE
+            binding.panelRight.root.visibility = View.GONE
+            binding.bottomDock.root.visibility = View.GONE
+            binding.panelCenter.centerModeBar.visibility = View.GONE
+            binding.panelCenter.compactMapControls.visibility = View.GONE
+            binding.panelCenter.fullMapHud.fullMapHudRoot.visibility = View.GONE
+
+            binding.dashboardRoot.setPadding(0, 0, 0, 0)
+            (binding.deckRow.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                topMargin = 0
+                bottomMargin = 0
+                binding.deckRow.layoutParams = this
+            }
+            (binding.panelCenter.root.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                marginStart = 0
+                marginEnd = 0
+                binding.panelCenter.root.layoutParams = this
+            }
+            binding.panelCenter.centerPanelRoot.background = null
+            binding.panelCenter.centerPanelRoot.clipToOutline = false
+            binding.panelCenter.mapCardContainer.background = null
+            binding.panelCenter.mapCardContainer.clipToOutline = false
+            binding.panelCenter.voltHud.voltHudRoot.visibility = View.VISIBLE
+        } else {
+            val density = resources.displayMetrics.density
+            val padH = resources.getDimensionPixelSize(R.dimen.screen_padding_h)
+            val colGap = resources.getDimensionPixelSize(R.dimen.column_gap)
+
+            binding.panelCenter.voltHud.voltHudRoot.visibility = View.GONE
+            binding.panelCenter.centerPanelRoot.setBackgroundResource(R.drawable.bg_panel_card)
+            binding.panelCenter.centerPanelRoot.clipToOutline = true
+            binding.panelCenter.mapCardContainer.background = null
+            binding.panelCenter.mapCardContainer.clipToOutline = true
+
+            binding.dashboardRoot.setPadding(padH, (6f * density).toInt(), padH, (10f * density).toInt())
+            (binding.deckRow.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                topMargin = (6f * density).toInt()
+                bottomMargin = (10f * density).toInt()
+                binding.deckRow.layoutParams = this
+            }
+            (binding.panelCenter.root.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                marginStart = colGap
+                marginEnd = colGap
+                binding.panelCenter.root.layoutParams = this
+            }
+
+            binding.topBar.root.visibility = View.VISIBLE
+            binding.panelLeft.root.visibility = View.VISIBLE
+            binding.panelRight.root.visibility = View.VISIBLE
+            binding.bottomDock.root.visibility = View.VISIBLE
+            binding.panelCenter.centerModeBar.visibility = View.VISIBLE
+            binding.panelCenter.compactMapControls.visibility = View.VISIBLE
+            renderer.setCenterPanelMode(activeCenterMode)
         }
     }
 
@@ -356,19 +581,38 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun updateClock() {
         val now = Date()
-        binding.panelLeft.tvClock.text = timeFormat.format(now)
+        val formattedTime = timeFormat.format(now)
+        binding.panelLeft.tvClock.text = formattedTime
         binding.panelLeft.tvDate.text = dateFormat.format(now)
+        binding.panelCenter.voltHud.tvVoltClock.text = formattedTime
+        if (activeTab == DockTab.MEDIA) {
+            musicFullscreenController.updateClock(formattedTime)
+        }
+        if (focusModeController.isActive()) {
+            focusModeController.updateClock(formattedTime)
+        }
     }
 
     private fun setupInteractions() {
         val dock = binding.bottomDock
 
+        binding.topBar.btnFocusMode.setOnClickListener { openFocusMode() }
+
+        binding.panelCenter.tabCenterMap.setOnClickListener { selectCenterMode(CenterPanelMode.MAP) }
+        binding.panelCenter.tabCenterTrip.setOnClickListener { selectCenterMode(CenterPanelMode.TRIP) }
+        binding.panelCenter.tabCenterWeather.setOnClickListener { selectCenterMode(CenterPanelMode.WEATHER) }
+        binding.panelCenter.tabCenterCompass.setOnClickListener { selectCenterMode(CenterPanelMode.COMPASS) }
+
         dock.dockMap.setOnClickListener {
-            closeOverlay()
+            if (binding.overlayHost.visibility == View.VISIBLE) {
+                closeOverlay()
+            } else if (!isFullscreenMap) {
+                enterFullscreenMap()
+            }
         }
 
         dock.dockMedia.setOnClickListener {
-            openActiveMediaAppOrPrompt()
+            openFullscreenMusic()
         }
 
         dock.dockPhone.setOnClickListener {
@@ -395,12 +639,21 @@ class DashboardActivity : AppCompatActivity() {
             if (activeTab == DockTab.SETTINGS) {
                 closeOverlay()
             } else {
-                showOverlay(DockTab.SETTINGS, settingsController.createView(binding.overlayHost))
+                showOverlay(
+                    DockTab.SETTINGS,
+                    settingsController.createView(binding.overlayHost),
+                    fullBleed = true
+                )
             }
         }
 
         dock.btnWhereTo.setOnClickListener {
-            showOverlay(DockTab.MAP, searchController.createView(binding.overlayHost))
+            openSearchOverlay()
+        }
+        binding.panelLeft.speedometerView.setOnClickListener {
+            if (binding.panelLeft.speedometerView.getStyle() == SpeedometerStyle.LIMIT_FOCUS) {
+                showSpeedLimitOverrideDialog()
+            }
         }
         binding.panelLeft.speedometerView.setOnLongClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -409,10 +662,7 @@ class DashboardActivity : AppCompatActivity() {
         }
         binding.panelLeft.cardTrip.setOnClickListener { confirmAndResetTrip() }
         binding.panelLeft.cardTrip.setOnLongClickListener {
-            showOverlay(
-                DockTab.VEHICLE,
-                vehicleController.createView(binding.overlayHost, currentState)
-            )
+            openTripsOverlay()
             true
         }
         binding.panelLeft.speedLimitContainer.setOnClickListener { showSpeedLimitOverrideDialog() }
@@ -420,8 +670,36 @@ class DashboardActivity : AppCompatActivity() {
         binding.panelCenter.btnZoomOut.setOnClickListener { mapController.zoomOut() }
         binding.panelCenter.btnRecenter.setOnClickListener { mapController.recenter() }
         binding.panelCenter.btnStopRoute.setOnClickListener { driveDeckService?.stopNavigation() }
-        binding.panelRight.albumArtContainer.setOnClickListener { openActiveMediaAppOrPrompt() }
-        binding.panelRight.tvTrackTitle.setOnClickListener { openActiveMediaAppOrPrompt() }
+
+        // Full-Screen Map HUD actions
+        val hud = binding.panelCenter.fullMapHud
+        hud.btnFullHome.setOnClickListener { exitFullscreenMap() }
+        hud.btnFullSearch.setOnClickListener {
+            openSearchOverlay()
+        }
+        hud.btnFullPhone.setOnClickListener {
+            if (!AppLauncherHelper.launchDialer(this)) {
+                Toast.makeText(this, "No phone dialer found on panel", Toast.LENGTH_SHORT).show()
+            }
+        }
+        hud.btnFullApps.setOnClickListener {
+            showOverlay(DockTab.APPS, appsDrawerController.createView(binding.overlayHost))
+        }
+        hud.btnFullRecenter.setOnClickListener { mapController.recenter() }
+        hud.btnFullStopRoute.setOnClickListener { driveDeckService?.stopNavigation() }
+        hud.fullSpeedCard.setOnClickListener { showSpeedLimitOverrideDialog() }
+        hud.fullMusicTextGroup.setOnClickListener { openFullscreenMusic() }
+        hud.btnFullMediaPrev.setOnClickListener { driveDeckService?.mediaPrevious() }
+        hud.btnFullMediaPlayPause.setOnClickListener {
+            if (currentState.media.requiresNotificationAccess) {
+                openNotificationAccessPrompt()
+            } else {
+                driveDeckService?.mediaPlayPause()
+            }
+        }
+        hud.btnFullMediaNext.setOnClickListener { driveDeckService?.mediaNext() }
+        binding.panelRight.albumArtContainer.setOnClickListener { openFullscreenMusic() }
+        binding.panelRight.tvTrackTitle.setOnClickListener { openFullscreenMusic() }
         binding.panelRight.btnMediaPrev.setOnClickListener { driveDeckService?.mediaPrevious() }
         binding.panelRight.btnMediaPlayPause.setOnClickListener {
             if (currentState.media.requiresNotificationAccess) {
@@ -432,6 +710,53 @@ class DashboardActivity : AppCompatActivity() {
         }
         binding.panelRight.btnMediaNext.setOnClickListener { driveDeckService?.mediaNext() }
 
+        // Volt Drive HUD interactions
+        val volt = binding.panelCenter.voltHud
+        volt.btnVoltTripToggle.setOnClickListener {
+            isVoltTripExpanded = !isVoltTripExpanded
+            renderer.setVoltTripExpanded(isVoltTripExpanded)
+            renderer.render(currentState)
+        }
+        volt.btnVoltTripToggle.setOnLongClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            openTripsOverlay()
+            true
+        }
+        volt.voltTripCard.setOnClickListener { openTripsOverlay() }
+        volt.btnVoltResetTrip.setOnClickListener { confirmAndResetTrip() }
+        volt.btnVoltFocus.setOnClickListener { openFocusMode() }
+        volt.btnVoltRecenter.setOnClickListener { mapController.recenter() }
+        volt.btnVoltSettings.setOnClickListener {
+            showOverlay(
+                DockTab.SETTINGS,
+                settingsController.createView(binding.overlayHost),
+                fullBleed = true
+            )
+        }
+        volt.btnVoltStopRoute.setOnClickListener { driveDeckService?.stopNavigation() }
+        volt.voltSpeedLimitRow.setOnClickListener { showSpeedLimitOverrideDialog() }
+        volt.voltMusicTapGroup.setOnClickListener { openFullscreenMusic() }
+        volt.btnVoltMediaPrev.setOnClickListener { driveDeckService?.mediaPrevious() }
+        volt.btnVoltMediaPlayPause.setOnClickListener {
+            if (currentState.media.requiresNotificationAccess) {
+                openNotificationAccessPrompt()
+            } else {
+                driveDeckService?.mediaPlayPause()
+            }
+        }
+        volt.btnVoltMediaNext.setOnClickListener { driveDeckService?.mediaNext() }
+        volt.btnVoltSearch.setOnClickListener {
+            openSearchOverlay()
+        }
+        volt.btnVoltPhone.setOnClickListener {
+            if (!AppLauncherHelper.launchDialer(this)) {
+                Toast.makeText(this, "No phone dialer found on panel", Toast.LENGTH_SHORT).show()
+            }
+        }
+        volt.btnVoltApps.setOnClickListener {
+            showOverlay(DockTab.APPS, appsDrawerController.createView(binding.overlayHost))
+        }
+
         binding.overlayHost.setOnClickListener { closeOverlay() }
     }
 
@@ -440,36 +765,145 @@ class DashboardActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (binding.overlayHost.visibility == View.VISIBLE) {
                     closeOverlay()
+                } else if (isFullscreenMap) {
+                    exitFullscreenMap()
                 }
             }
         })
     }
 
-    private fun showOverlay(tab: DockTab, overlayView: View) {
-        vehicleController.clear()
+    private fun selectCenterMode(mode: CenterPanelMode) {
+        if (activeCenterMode == mode) return
+        activeCenterMode = mode
+        prefsStore.setCenterPanelModeKey(mode.storageKey)
+        renderer.setCenterPanelMode(mode, animate = true)
+    }
+
+    private fun enterFullscreenMap() {
+        if (isFullscreenMap || activeTheme == AppTheme.VOLT_DRIVE) return
+        isFullscreenMap = true
+        renderer.setFullscreenMap(true)
+        renderer.setCenterPanelMode(CenterPanelMode.MAP)
+
+        binding.topBar.root.visibility = View.GONE
+        binding.panelLeft.root.visibility = View.GONE
+        binding.panelRight.root.visibility = View.GONE
+        binding.bottomDock.root.visibility = View.GONE
+        binding.panelCenter.centerModeBar.visibility = View.GONE
+
+        binding.dashboardRoot.setPadding(0, 0, 0, 0)
+        (binding.deckRow.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            topMargin = 0
+            bottomMargin = 0
+            binding.deckRow.layoutParams = this
+        }
+        (binding.panelCenter.root.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            marginStart = 0
+            marginEnd = 0
+            binding.panelCenter.root.layoutParams = this
+        }
+        binding.panelCenter.mapCardContainer.background = null
+        binding.panelCenter.mapCardContainer.clipToOutline = false
+        binding.panelCenter.compactMapControls.visibility = View.GONE
+
+        val hudRoot = binding.panelCenter.fullMapHud.fullMapHudRoot
+        hudRoot.alpha = 0f
+        hudRoot.visibility = View.VISIBLE
+        UiAnimator.animateView(hudRoot)
+            .alpha(1f)
+            .setDuration(220L)
+            .setInterpolator(overlayEnterInterpolator)
+            .start()
+
+        renderer.render(currentState)
+    }
+
+    private fun exitFullscreenMap() {
+        if (!isFullscreenMap) return
+        isFullscreenMap = false
+        renderer.setFullscreenMap(false)
+
+        val density = resources.displayMetrics.density
+        val padH = resources.getDimensionPixelSize(R.dimen.screen_padding_h)
+        val colGap = resources.getDimensionPixelSize(R.dimen.column_gap)
+
+        UiAnimator.cancel(binding.panelCenter.fullMapHud.fullMapHudRoot)
+        binding.panelCenter.fullMapHud.fullMapHudRoot.visibility = View.GONE
+        binding.panelCenter.centerModeBar.visibility = View.VISIBLE
+        binding.panelCenter.compactMapControls.visibility = View.VISIBLE
+        renderer.setCenterPanelMode(activeCenterMode)
+        binding.panelCenter.mapCardContainer.setBackgroundResource(R.drawable.bg_panel_card)
+        binding.panelCenter.mapCardContainer.clipToOutline = true
+
+        binding.dashboardRoot.setPadding(padH, (6f * density).toInt(), padH, (10f * density).toInt())
+        (binding.deckRow.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            topMargin = (6f * density).toInt()
+            bottomMargin = (10f * density).toInt()
+            binding.deckRow.layoutParams = this
+        }
+        (binding.panelCenter.root.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            marginStart = colGap
+            marginEnd = colGap
+            binding.panelCenter.root.layoutParams = this
+        }
+
+        binding.topBar.root.visibility = View.VISIBLE
+        binding.panelLeft.root.visibility = View.VISIBLE
+        binding.panelRight.root.visibility = View.VISIBLE
+        binding.bottomDock.root.visibility = View.VISIBLE
+
+        renderer.render(currentState)
+    }
+
+    private fun openTripsOverlay() {
+        if (activeTheme == AppTheme.VOLT_DRIVE) {
+            binding.panelCenter.voltHud.voltHudRoot.visibility = View.GONE
+        }
+        showOverlay(
+            DockTab.VEHICLE,
+            vehicleController.createView(binding.overlayHost, currentState),
+            fullBleed = true
+        )
+    }
+
+    private fun showOverlay(tab: DockTab, overlayView: View, fullBleed: Boolean = false) {
+        if (tab != DockTab.VEHICLE) {
+            vehicleController.clear()
+        }
+        if (tab != DockTab.MEDIA) {
+            musicFullscreenController.clear()
+            voltMusicController.clear()
+        }
+        focusModeController.clear()
+        if (tab != DockTab.MAP) {
+            searchController.clear()
+        }
         isClosingOverlay = false
         activeTab = tab
 
         val host = binding.overlayHost
-        host.animate().cancel()
+        val density = resources.displayMetrics.density
+        val pad = if (fullBleed) 0 else (24f * density).toInt()
+        host.setPadding(pad, pad, pad, pad)
+
+        UiAnimator.cancel(host)
         host.removeAllViews()
         host.addView(overlayView)
         host.visibility = View.VISIBLE
 
-        val density = resources.displayMetrics.density
         host.alpha = 0f
         overlayView.alpha = 0f
-        overlayView.scaleX = 0.93f
-        overlayView.scaleY = 0.93f
-        overlayView.translationY = 22f * density
+        overlayView.scaleX = if (fullBleed) 0.97f else 0.93f
+        overlayView.scaleY = if (fullBleed) 0.97f else 0.93f
+        overlayView.translationY = (if (fullBleed) 12f else 22f) * density
 
-        host.animate()
+        UiAnimator.animateView(host)
             .alpha(1f)
             .setDuration(200L)
             .setInterpolator(overlayEnterInterpolator)
             .start()
 
-        overlayView.animate()
+        UiAnimator.animateView(overlayView)
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
@@ -485,25 +919,49 @@ class DashboardActivity : AppCompatActivity() {
         val host = binding.overlayHost
         if (host.visibility != View.VISIBLE || isClosingOverlay) return
         isClosingOverlay = true
+        val wasSearchActive = searchController.isActive()
+        val hadUnconfirmed = searchController.hasUnconfirmedPreview()
         vehicleController.clear()
+        musicFullscreenController.clear()
+        voltMusicController.clear()
+        focusModeController.clear()
+        searchController.clear()
+        if (wasSearchActive) {
+            if (hadUnconfirmed) {
+                driveDeckService?.stopNavigation()
+                mapController.recenter()
+            }
+            if (activeTheme == AppTheme.VOLT_DRIVE) {
+                applyThemeLayout()
+            } else if (isFullscreenMap) {
+                isFullscreenMap = false
+                enterFullscreenMap()
+            } else {
+                applyThemeLayout()
+            }
+        } else if (activeTheme == AppTheme.VOLT_DRIVE) {
+            binding.panelCenter.voltHud.voltHudRoot.visibility = View.VISIBLE
+        }
         activeTab = DockTab.MAP
         renderer.highlightDockTab(DockTab.MAP)
 
         val child = if (host.childCount > 0) host.getChildAt(0) else null
         val density = resources.displayMetrics.density
 
-        child?.animate()?.cancel()
-        child?.animate()
-            ?.alpha(0f)
-            ?.scaleX(0.94f)
-            ?.scaleY(0.94f)
-            ?.translationY(16f * density)
-            ?.setDuration(180L)
-            ?.setInterpolator(overlayExitInterpolator)
-            ?.start()
+        UiAnimator.cancel(child)
+        if (child != null) {
+            UiAnimator.animateView(child)
+                .alpha(0f)
+                .scaleX(0.94f)
+                .scaleY(0.94f)
+                .translationY(16f * density)
+                .setDuration(180L)
+                .setInterpolator(overlayExitInterpolator)
+                .start()
+        }
 
-        host.animate().cancel()
-        host.animate()
+        UiAnimator.cancel(host)
+        UiAnimator.animateView(host)
             .alpha(0f)
             .setDuration(190L)
             .setInterpolator(overlayExitInterpolator)
@@ -518,6 +976,69 @@ class DashboardActivity : AppCompatActivity() {
             .start()
     }
 
+    private fun openSearchOverlay() {
+        // Expand the live MapView edge-to-edge behind the split search overlay
+        renderer.setCenterPanelMode(CenterPanelMode.MAP)
+        binding.topBar.root.visibility = View.GONE
+        binding.panelLeft.root.visibility = View.GONE
+        binding.panelRight.root.visibility = View.GONE
+        binding.bottomDock.root.visibility = View.GONE
+        binding.panelCenter.centerModeBar.visibility = View.GONE
+        binding.panelCenter.compactMapControls.visibility = View.GONE
+        binding.panelCenter.fullMapHud.fullMapHudRoot.visibility = View.GONE
+        binding.panelCenter.voltHud.voltHudRoot.visibility = View.GONE
+        binding.panelCenter.turnCard.visibility = View.GONE
+        binding.panelCenter.etaCard.visibility = View.GONE
+
+        binding.dashboardRoot.setPadding(0, 0, 0, 0)
+        (binding.deckRow.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            topMargin = 0
+            bottomMargin = 0
+            binding.deckRow.layoutParams = this
+        }
+        (binding.panelCenter.root.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+            marginStart = 0
+            marginEnd = 0
+            binding.panelCenter.root.layoutParams = this
+        }
+        binding.panelCenter.centerPanelRoot.background = null
+        binding.panelCenter.centerPanelRoot.clipToOutline = false
+        binding.panelCenter.mapCardContainer.background = null
+        binding.panelCenter.mapCardContainer.clipToOutline = false
+
+        showOverlay(
+            tab = DockTab.MAP,
+            overlayView = searchController.createView(binding.overlayHost),
+            fullBleed = true
+        )
+    }
+
+    private fun openFullscreenMusic() {
+        if (activeTheme == AppTheme.VOLT_DRIVE) {
+            showOverlay(
+                tab = DockTab.MEDIA,
+                overlayView = voltMusicController.createView(binding.overlayHost, currentState),
+                fullBleed = true
+            )
+            return
+        }
+        val clockText = binding.panelLeft.tvClock.text?.toString().orEmpty()
+        showOverlay(
+            tab = DockTab.MEDIA,
+            overlayView = musicFullscreenController.createView(binding.overlayHost, currentState, clockText),
+            fullBleed = true
+        )
+    }
+
+    private fun openFocusMode() {
+        val clockText = binding.panelLeft.tvClock.text?.toString().orEmpty()
+        showOverlay(
+            tab = DockTab.MAP,
+            overlayView = focusModeController.createView(binding.overlayHost, currentState, clockText),
+            fullBleed = true
+        )
+    }
+
     private fun openActiveMediaAppOrPrompt() {
         val media = currentState.media
         if (media.requiresNotificationAccess) {
@@ -528,7 +1049,10 @@ class DashboardActivity : AppCompatActivity() {
         if (activePkg != null && AppLauncherHelper.launchPackage(this, activePkg)) {
             return
         }
-        // Fallback to common music apps if installed on the panel, otherwise open Apps drawer
+        // On car panels, try the native Bluetooth Music app first, then installed streaming players
+        if (AppLauncherHelper.launchCarBluetoothMusicApp(this)) {
+            return
+        }
         val preferredPlayers = listOf(
             "com.spotify.music",
             "com.google.android.apps.youtube.music",
@@ -557,7 +1081,7 @@ class DashboardActivity : AppCompatActivity() {
     }
 
     private fun showSpeedLimitOverrideDialog() {
-        val options = arrayOf(
+        val labels = listOf(
             "Auto (OSM + Pakistan defaults)",
             "30 km/h",
             "40 km/h",
@@ -570,36 +1094,30 @@ class DashboardActivity : AppCompatActivity() {
         )
         val values = arrayOf<Int?>(null, 30, 40, 50, 60, 70, 80, 100, 120)
         val current = driveDeckService?.getManualSpeedLimit()
-        val checkedIdx = values.indexOf(current).coerceAtLeast(0)
-
-        AlertDialog.Builder(this)
-            .setTitle("Speed Limit Override")
-            .setSingleChoiceItems(options, checkedIdx) { dialog, which ->
-                val chosen = values[which]
-                driveDeckService?.setManualSpeedLimit(chosen)
-                val msg = if (chosen == null) "Speed limit: Auto" else "Speed limit set to $chosen km/h"
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        val options = labels.mapIndexed { idx, label ->
+            ThemedDialogOption(
+                title = label,
+                isSelected = values[idx] == current
+            )
+        }
+        ThemedDialogHelper.showOptionList(
+            context = this,
+            title = "Speed Limit Override",
+            subtitle = "Temporarily override road speed limit",
+            options = options
+        ) { which ->
+            val chosen = values[which]
+            driveDeckService?.setManualSpeedLimit(chosen)
+            val msg = if (chosen == null) "Speed limit: Auto" else "Speed limit set to $chosen km/h"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun confirmAndResetTrip() {
-        AlertDialog.Builder(this)
-            .setTitle("Reset Trip?")
-            .setMessage("Saves this trip (if ≥ 0.1 km) to trip history and resets Trip, Average, Max speed, and Drive time to 0.")
-            .setPositiveButton("Reset") { _, _ ->
-                val saved = driveDeckService?.saveAndResetTrip()
-                val msg = if (saved != null) {
-                    String.format(Locale.US, "Saved %.1f km trip and reset", saved.distanceKm)
-                } else {
-                    "Trip stats reset"
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showOverlay(
+            DockTab.MAP,
+            resetTripDialogController.createView(binding.overlayHost, currentState.trip)
+        )
     }
 
     private fun showPhasePlaceholder(phaseNumber: Int) {

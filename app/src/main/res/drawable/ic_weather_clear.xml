@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Warm sun glow -->
+    <path
+        android:fillAlpha="0.22"
+        android:fillColor="#FBBF24"
+        android:pathData="M12,12m-6.2,0a6.2,6.2 0,1 1,12.4 0a6.2,6.2 0,1 1,-12.4 0" />
+    <!-- Core sun disc -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M12,12m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <!-- Crisp sun rays -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,2.2V4.5M12,19.5V21.8M2.2,12H4.5M19.5,12H21.8M5.07,5.07L6.7,6.7M17.3,17.3L18.93,18.93M18.93,5.07L17.3,6.7M6.7,17.3L5.07,18.93"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+</vector>

@@ -51,4 +51,51 @@ class MediaFormatterTest {
         )
         assertEquals(222, clampedSec)
     }
+
+    @Test
+    fun parsesCarBluetoothAndLegacyMediaBroadcastExtras() {
+        val initial = MediaFormatter.parseBroadcastExtras(
+            action = "com.android.music.metachanged",
+            extras = mapOf(
+                "track" to "Midnight Roads",
+                "artist" to "Lo-fi Collective",
+                "album" to "Bluetooth Audio",
+                "playing" to true,
+                "duration" to 222_000L,
+                "position" to 30_000L
+            ),
+            previous = null,
+            nowRealtimeMs = 5_000L
+        )
+        assertEquals("Midnight Roads", initial?.title)
+        assertEquals("Lo-fi Collective", initial?.artist)
+        assertEquals(true, initial?.isPlaying)
+        assertEquals(222_000L, initial?.durationMs)
+
+        // Playstate-only broadcast preserves title/artist and flips playing state
+        val paused = MediaFormatter.parseBroadcastExtras(
+            action = "com.android.music.playstatechanged",
+            extras = mapOf("playing" to false),
+            previous = initial,
+            nowRealtimeMs = 12_000L
+        )
+        assertEquals("Midnight Roads", paused?.title)
+        assertEquals("Lo-fi Collective", paused?.artist)
+        assertEquals(false, paused?.isPlaying)
+
+        // Vendor BT Music broadcast using alternative keys ("music_name", "singer", "status")
+        val vendor = MediaFormatter.parseBroadcastExtras(
+            action = "com.syu.bt.ACTION_BT_MUSIC_INFO",
+            extras = mapOf(
+                "music_name" to "Pasoori",
+                "singer" to "Ali Sethi",
+                "play_state" to 1
+            ),
+            previous = paused,
+            nowRealtimeMs = 20_000L
+        )
+        assertEquals("Pasoori", vendor?.title)
+        assertEquals("Ali Sethi", vendor?.artist)
+        assertEquals(true, vendor?.isPlaying)
+    }
 }

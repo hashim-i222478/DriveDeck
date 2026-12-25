@@ -3,6 +3,7 @@
     <!-- Daylight Surfaces (high-contrast glare-free car theme) -->
     <color name="bg_root">#EAF0F6</color>
     <color name="bg_panel">#FFFFFF</color>
+    <color name="bg_panel_over_limit">#FEF2F2</color>
     <color name="bg_card_inner">#F2F6FA</color>
     <color name="bg_floating_pill">#EDFFFFFF</color>
     <color name="bg_map_surface">#DCE4EE</color>

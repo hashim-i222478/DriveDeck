@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Cloud -->
+    <path
+        android:fillAlpha="0.18"
+        android:fillColor="@color/accent_blue"
+        android:pathData="M6.8,15.5H17.2C19.13,15.5 20.7,13.93 20.7,12C20.7,10.2 19.34,8.71 17.59,8.52C16.95,5.93 14.61,4 11.82,4C8.55,4 5.9,6.65 5.9,9.92C5.9,10.08 5.91,10.24 5.92,10.4C4.61,10.83 3.65,12.06 3.65,13.52C3.65,14.61 5.06,15.5 6.8,15.5Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6.8,15.5H17.2C19.13,15.5 20.7,13.93 20.7,12C20.7,10.2 19.34,8.71 17.59,8.52C16.95,5.93 14.61,4 11.82,4C8.55,4 5.9,6.65 5.9,9.92C5.9,10.08 5.91,10.24 5.92,10.4C4.61,10.83 3.65,12.06 3.65,13.52C3.65,14.61 5.06,15.5 6.8,15.5Z"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+    <!-- Sky-blue rain drops -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M8.5,18.2L7.3,21M12.5,18.2L11.3,21M16.5,18.2L15.3,21"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+</vector>

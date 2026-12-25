@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle duotone fill -->
+    <path
+        android:fillAlpha="0.18"
+        android:fillColor="@color/accent_blue"
+        android:pathData="M4.5,10.8L11.25,5.15C11.68,4.79 12.32,4.79 12.75,5.15L19.5,10.8V18.5C19.5,19.33 18.83,20 18,20H6C5.17,20 4.5,19.33 4.5,18.5V10.8Z" />
+    <!-- Crisp rounded house contour -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M3.2,10.6L11.15,4.15C11.65,3.75 12.35,3.75 12.85,4.15L20.8,10.6"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.9" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M5.2,9.8V18.2C5.2,19.2 6,20 7,20H17C18,20 18.8,19.2 18.8,18.2V9.8"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+    <!-- Modern pill doorway -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9.75,20V14.7C9.75,13.98 10.33,13.4 11.05,13.4H12.95C13.67,13.4 14.25,13.98 14.25,14.7V20"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+</vector>

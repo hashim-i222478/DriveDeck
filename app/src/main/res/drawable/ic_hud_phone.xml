@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle duotone handset fill -->
+    <path
+        android:fillAlpha="0.16"
+        android:fillColor="@color/text_primary"
+        android:pathData="M6.4,3.8H9.2C9.72,3.8 10.17,4.16 10.28,4.67L11.02,8.1C11.12,8.55 10.94,9.02 10.57,9.29L8.92,10.5C9.85,12.52 11.48,14.15 13.5,15.08L14.71,13.43C14.98,13.06 15.45,12.88 15.9,12.98L19.33,13.72C19.84,13.83 20.2,14.28 20.2,14.8V17.6C20.2,19.15 18.88,20.38 17.34,20.18C10.52,19.31 4.69,13.48 3.82,6.66C3.62,5.12 4.85,3.8 6.4,3.8Z" />
+    <!-- Crisp handset outline -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M6.4,3.8H9.2C9.72,3.8 10.17,4.16 10.28,4.67L11.02,8.1C11.12,8.55 10.94,9.02 10.57,9.29L8.92,10.5C9.85,12.52 11.48,14.15 13.5,15.08L14.71,13.43C14.98,13.06 15.45,12.88 15.9,12.98L19.33,13.72C19.84,13.83 20.2,14.28 20.2,14.8V17.6C20.2,19.15 18.88,20.38 17.34,20.18C10.52,19.31 4.69,13.48 3.82,6.66C3.62,5.12 4.85,3.8 6.4,3.8Z"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.85" />
+    <!-- Subtle call wave accents -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M14.8,5.6C16.75,5.95 18.05,7.25 18.4,9.2"
+        android:strokeAlpha="0.7"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M14.8,2.9C18.2,3.4 20.6,5.8 21.1,9.2"
+        android:strokeAlpha="0.4"
+        android:strokeColor="@color/accent_blue"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.5" />
+</vector>

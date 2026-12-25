@@ -1,5 +1,6 @@
 package com.drivedeck.sources
 
+import com.drivedeck.state.WeatherForecastSlot
 import com.drivedeck.state.WeatherSnapshot
 import com.drivedeck.storage.PrefsStore
 import com.drivedeck.util.GeoMath
@@ -60,15 +61,16 @@ class WeatherSource(
         val movedCity = prevLat == null || prevLon == null ||
             GeoMath.haversineMeters(prevLat, prevLon, lat, lon) >= CITY_CHANGE_METERS
         val needsLatinCity = currentSnapshot.cityName.any { it.code > 127 }
+        val needsForecast = currentSnapshot.forecastSlots.isEmpty()
 
-        if (!expired && !movedCity && !needsLatinCity) return
+        if (!expired && !movedCity && !needsLatinCity && !needsForecast) return
         if (!isFetching.compareAndSet(false, true)) return
 
         executor.execute {
             try {
                 val url = String.format(
                     Locale.US,
-                    "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&timezone=auto",
+                    "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability&daily=sunset&forecast_days=2&timezone=auto",
                     lat,
                     lon
                 )
@@ -82,6 +84,10 @@ class WeatherSource(
                 val tempC = tempDouble.roundToInt()
                 val wmoCode = current.optInt("weather_code", 0)
                 val condition = WeatherCodeMapper.describe(wmoCode)
+                val currentTimeIso = current.optString("time", "")
+
+                val (rainChance, slots) = parseHourlyForecast(root.optJSONObject("hourly"), currentTimeIso)
+                val sunsetLabel = parseSunset(root.optJSONObject("daily"))
 
                 val city = if (movedCity || needsLatinCity || currentSnapshot.cityName == DEFAULT_PLACEHOLDER_CITY) {
                     fetchCityName(lat, lon) ?: currentSnapshot.cityName
@@ -92,7 +98,10 @@ class WeatherSource(
                 val updated = WeatherSnapshot(
                     temperatureC = tempC,
                     conditionLabel = condition,
-                    cityName = city
+                    cityName = city,
+                    rainChancePercent = rainChance,
+                    sunsetLabel = sunsetLabel,
+                    forecastSlots = slots
                 )
                 currentSnapshot = updated
                 lastFetchEpochMs = System.currentTimeMillis()
@@ -155,6 +164,54 @@ class WeatherSource(
                 ?: address.optString("county").takeIf { it.isNotBlank() }
                 ?: address.optString("state").takeIf { it.isNotBlank() }
         }.getOrNull()
+    }
+
+    private fun parseHourlyForecast(
+        hourly: JSONObject?,
+        currentTimeIso: String
+    ): Pair<Int?, List<WeatherForecastSlot>> {
+        if (hourly == null) return Pair(null, emptyList())
+        val times = hourly.optJSONArray("time") ?: return Pair(null, emptyList())
+        val temps = hourly.optJSONArray("temperature_2m") ?: return Pair(null, emptyList())
+        val codes = hourly.optJSONArray("weather_code") ?: return Pair(null, emptyList())
+        val pops = hourly.optJSONArray("precipitation_probability")
+
+        val currentHourPrefix = if (currentTimeIso.length >= 13) currentTimeIso.substring(0, 13) else ""
+        var startIdx = 0
+        if (currentHourPrefix.isNotEmpty()) {
+            for (i in 0 until times.length()) {
+                if (times.optString(i).startsWith(currentHourPrefix)) {
+                    startIdx = i
+                    break
+                }
+            }
+        }
+
+        val rainNow = if (pops != null && startIdx < pops.length() && !pops.isNull(startIdx)) {
+            pops.optInt(startIdx).coerceIn(0, 100)
+        } else {
+            null
+        }
+
+        val slots = ArrayList<WeatherForecastSlot>(3)
+        for (offset in listOf(0, 2, 4)) {
+            val idx = startIdx + offset
+            if (idx >= times.length() || idx >= temps.length() || idx >= codes.length()) break
+            val rawTime = times.optString(idx)
+            val hhmm = if (rawTime.length >= 16) rawTime.substring(11, 16) else rawTime
+            val tVal = temps.optDouble(idx, Double.NaN)
+            if (!tVal.isFinite()) continue
+            val cond = WeatherCodeMapper.describe(codes.optInt(idx, 0))
+            slots.add(WeatherForecastSlot(hhmm, tVal.roundToInt(), cond))
+        }
+        return Pair(rainNow, slots)
+    }
+
+    private fun parseSunset(daily: JSONObject?): String? {
+        val sunsets = daily?.optJSONArray("sunset") ?: return null
+        if (sunsets.length() == 0) return null
+        val raw = sunsets.optString(0)
+        return if (raw.length >= 16) raw.substring(11, 16) else raw.ifBlank { null }
     }
 
     companion object {

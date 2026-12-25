@@ -58,13 +58,13 @@ object MapStyleProvider {
         val normalizedPath = absolutePath.replace("\\", "/")
         val pmtilesUri = "pmtiles://file://$normalizedPath"
         val bg = if (isDark) "#0E141B" else "#EEF2F6"
-        val park = if (isDark) "#11211B" else "#C8E6C9"
-        val water = if (isDark) "#0A1B2A" else "#90CAF9"
+        val park = if (isDark) "#13261E" else "#C8E6C9"
+        val water = if (isDark) "#0A1E30" else "#90CAF9"
         val bldg = if (isDark) "#151D26" else "#DCE3EB"
-        val rMinor = if (isDark) "#1D2835" else "#FFFFFF"
-        val rMed = if (isDark) "#263445" else "#F8FAFC"
-        val rMajor = if (isDark) "#314357" else "#FFE082"
-        val rHwy = if (isDark) "#3E5670" else "#FFB74D"
+        val rMinor = if (isDark) "#202A36" else "#FFFFFF"
+        val rMed = if (isDark) "#2C394A" else "#F8FAFC"
+        val rMajor = if (isDark) "#3A4B61" else "#FFE082"
+        val rHwy = if (isDark) "#B58238" else "#FFB74D"
 
         return """
             {
@@ -94,7 +94,10 @@ object MapStyleProvider {
                   "type": "fill",
                   "source": "protomaps",
                   "source-layer": "landuse",
-                  "filter": ["in", "pmap:kind", "park", "forest", "grass", "garden", "recreation_ground"],
+                  "filter": ["any",
+                    ["in", "kind", "park", "forest", "grass", "garden", "recreation_ground", "wood"],
+                    ["in", "pmap:kind", "park", "forest", "grass", "garden", "recreation_ground"]
+                  ],
                   "paint": { "fill-color": "$park" }
                 },
                 {
@@ -120,7 +123,10 @@ object MapStyleProvider {
                   "type": "line",
                   "source": "protomaps",
                   "source-layer": "roads",
-                  "filter": ["in", "pmap:kind", "minor_road", "other"],
+                  "filter": ["any",
+                    ["in", "kind", "minor_road", "other", "path", "service"],
+                    ["in", "pmap:kind", "minor_road", "other"]
+                  ],
                   "layout": { "line-cap": "round", "line-join": "round" },
                   "paint": {
                     "line-color": "$rMinor",
@@ -132,7 +138,10 @@ object MapStyleProvider {
                   "type": "line",
                   "source": "protomaps",
                   "source-layer": "roads",
-                  "filter": ["in", "pmap:kind", "medium_road"],
+                  "filter": ["any",
+                    ["in", "kind", "medium_road"],
+                    ["in", "pmap:kind", "medium_road"]
+                  ],
                   "layout": { "line-cap": "round", "line-join": "round" },
                   "paint": {
                     "line-color": "$rMed",
@@ -144,7 +153,10 @@ object MapStyleProvider {
                   "type": "line",
                   "source": "protomaps",
                   "source-layer": "roads",
-                  "filter": ["in", "pmap:kind", "major_road"],
+                  "filter": ["any",
+                    ["in", "kind", "major_road"],
+                    ["in", "pmap:kind", "major_road"]
+                  ],
                   "layout": { "line-cap": "round", "line-join": "round" },
                   "paint": {
                     "line-color": "$rMajor",
@@ -156,7 +168,10 @@ object MapStyleProvider {
                   "type": "line",
                   "source": "protomaps",
                   "source-layer": "roads",
-                  "filter": ["in", "pmap:kind", "highway"],
+                  "filter": ["any",
+                    ["in", "kind", "highway"],
+                    ["in", "pmap:kind", "highway"]
+                  ],
                   "layout": { "line-cap": "round", "line-join": "round" },
                   "paint": {
                     "line-color": "$rHwy",

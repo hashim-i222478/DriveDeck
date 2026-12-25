@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle outer GPS halo -->
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="@color/text_primary"
+        android:pathData="M12,12m-6.6,0a6.6,6.6 0,1 1,13.2 0a6.6,6.6 0,1 1,-13.2 0" />
+    <!-- Outer precision ring -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,12m-6.6,0a6.6,6.6 0,1 1,13.2 0a6.6,6.6 0,1 1,-13.2 0"
+        android:strokeColor="@color/text_primary"
+        android:strokeWidth="1.85" />
+    <!-- Cardinal reticle ticks -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,2.4V5.2M12,18.8V21.6M2.4,12H5.2M18.8,12H21.6"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <!-- Solid center GPS beacon dot -->
+    <path
+        android:fillColor="@color/text_primary"
+        android:pathData="M12,12m-2.3,0a2.3,2.3 0,1 1,4.6 0a2.3,2.3 0,1 1,-4.6 0" />
+</vector>

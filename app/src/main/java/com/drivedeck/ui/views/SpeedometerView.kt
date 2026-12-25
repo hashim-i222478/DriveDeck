@@ -1,27 +1,30 @@
 package com.drivedeck.ui.views
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.drivedeck.R
+import com.drivedeck.ui.anim.UiAnimator
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Multi-style custom Canvas speedometer supporting 6 automotive gauge designs:
- * Arc ring, Classic needle, Digital minimal, Segmented ring, Half dial, and Rising bars.
+ * Multi-style custom Canvas speedometer supporting 7 automotive gauge designs:
+ * Arc ring, Classic needle, Digital minimal, Segmented ring, Half dial, Rising bars, and Limit focus.
  * Shares silky animated transitions, speed-based color blending, over-limit red warning,
  * Day/Night theme tokens, and zero per-frame allocations.
  */
@@ -37,9 +40,12 @@ class SpeedometerView @JvmOverloads constructor(
     private val alertColor = ContextCompat.getColor(context, R.color.alert_red)
     private val trackColor = ContextCompat.getColor(context, R.color.track_dark)
     private val panelBgColor = ContextCompat.getColor(context, R.color.bg_panel)
+    private val panelOverLimitBgColor = ContextCompat.getColor(context, R.color.bg_panel_over_limit)
     private val textPrimaryColor = ContextCompat.getColor(context, R.color.text_primary)
     private val textSecondaryColor = ContextCompat.getColor(context, R.color.text_secondary)
     private val tickColor = ContextCompat.getColor(context, R.color.stroke_floating)
+    private val signWhiteColor = ContextCompat.getColor(context, R.color.sign_white)
+    private val signTextDarkColor = ContextCompat.getColor(context, R.color.sign_text_dark)
 
     private val arcRect = RectF()
     private val barRect = RectF()
@@ -104,13 +110,47 @@ class SpeedometerView @JvmOverloads constructor(
         fontFeatureSettings = "tnum"
     }
 
+    private val boldTypeface = Typeface.create("sans-serif", Typeface.BOLD)
+    private val normalTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
+
+    private val alertLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = alertColor
+        textAlign = Paint.Align.CENTER
+        typeface = boldTypeface
+    }
+
+    private val signRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = alertColor
+    }
+
+    private val signNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = signTextDarkColor
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        fontFeatureSettings = "tnum"
+    }
+
+    private val roadTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = textSecondaryColor
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+
+    private val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = alertColor
+    }
+
     private var style: SpeedometerStyle = SpeedometerStyle.ARC_RING
     private var targetSpeedKmh: Float = 0f
     private var displayedSpeedKmh: Float = 0f
     private var maxSpeedKmh: Int = DEFAULT_MAX_SPEED
     private var speedLimitKmh: Int? = null
+    private var roadName: String = "City Road"
     private var overLimit: Boolean = false
-    private var speedAnimator: ValueAnimator? = null
+    private var isPreview: Boolean = false
+    private var speedAnimator: UiAnimator.Cancelable? = null
     private val gaugeInterpolator = DecelerateInterpolator(1.25f)
 
     fun setStyle(nextStyle: SpeedometerStyle) {
@@ -122,25 +162,41 @@ class SpeedometerView @JvmOverloads constructor(
     fun getStyle(): SpeedometerStyle = style
 
     /** Immediately sets speed without animation (used for static style preview cards). */
-    fun setPreviewSpeed(speedKmh: Int, limitKmh: Int? = null, isOverLimit: Boolean = false) {
+    fun setPreviewSpeed(
+        speedKmh: Int,
+        limitKmh: Int? = null,
+        isOverLimit: Boolean = false,
+        roadName: String = "Kashmir Highway"
+    ) {
         speedAnimator?.cancel()
         val clamped = speedKmh.coerceIn(0, maxSpeedKmh).toFloat()
+        isPreview = true
         targetSpeedKmh = clamped
         displayedSpeedKmh = clamped
         speedLimitKmh = limitKmh
+        this.roadName = roadName
         overLimit = isOverLimit
         speedTextPaint.color = if (isOverLimit) alertColor else textPrimaryColor
         invalidate()
     }
 
-    fun setSpeed(speedKmh: Int, isOverLimit: Boolean, limitKmh: Int? = null) {
+    fun setSpeed(
+        speedKmh: Int,
+        isOverLimit: Boolean,
+        limitKmh: Int? = null,
+        roadName: String? = null
+    ) {
         val clamped = speedKmh.coerceIn(0, maxSpeedKmh).toFloat()
-        val limitChanged = this.overLimit != isOverLimit || this.speedLimitKmh != limitKmh
+        val nextRoad = roadName ?: this.roadName
+        val metaChanged = this.overLimit != isOverLimit ||
+            this.speedLimitKmh != limitKmh ||
+            this.roadName != nextRoad
         val speedChanged = this.targetSpeedKmh != clamped
-        if (!speedChanged && !limitChanged) return
+        if (!speedChanged && !metaChanged) return
 
         this.overLimit = isOverLimit
         this.speedLimitKmh = limitKmh
+        this.roadName = nextRoad
         speedTextPaint.color = if (isOverLimit) alertColor else textPrimaryColor
 
         if (!speedChanged) {
@@ -158,15 +214,17 @@ class SpeedometerView @JvmOverloads constructor(
             return
         }
 
-        speedAnimator = ValueAnimator.ofFloat(start, clamped).apply {
-            duration = ANIMATION_DURATION_MS
-            interpolator = gaugeInterpolator
-            addUpdateListener { anim ->
-                displayedSpeedKmh = anim.animatedValue as Float
+        speedAnimator = UiAnimator.animateFloat(
+            view = this,
+            from = start,
+            to = clamped,
+            durationMs = ANIMATION_DURATION_MS,
+            interpolator = gaugeInterpolator,
+            onUpdate = { value ->
+                displayedSpeedKmh = value
                 invalidate()
             }
-            start()
-        }
+        )
     }
 
     override fun onDetachedFromWindow() {
@@ -189,6 +247,7 @@ class SpeedometerView @JvmOverloads constructor(
             SpeedometerStyle.SEGMENTED_RING -> drawSegmentedRing(canvas, w, h, activeColor)
             SpeedometerStyle.HALF_DIAL -> drawHalfDial(canvas, w, h, activeColor)
             SpeedometerStyle.RISING_BARS -> drawRisingBars(canvas, w, h, activeColor)
+            SpeedometerStyle.LIMIT_FOCUS -> drawLimitFocus(canvas, w, h)
         }
     }
 
@@ -560,6 +619,93 @@ class SpeedometerView @JvmOverloads constructor(
         canvas.drawText("0", padH, labelY, scaleLabelPaint)
         scaleLabelPaint.textAlign = Paint.Align.RIGHT
         canvas.drawText(maxSpeedKmh.toString(), w - padH, labelY, scaleLabelPaint)
+    }
+
+    // 7. Limit focus (Over-limit alert header, huge crisp digits, centered speed limit sign & road)
+    private fun drawLimitFocus(canvas: Canvas, w: Float, h: Float) {
+        val cx = w / 2f
+        val padV = if (isPreview) h * 0.06f else h * 0.02f
+        val innerH = (h - padV * 2f).coerceAtLeast(40f)
+        val top = padV
+
+        // In picker preview cards, render the red-rimmed alert card directly inside the preview
+        if (isPreview && overLimit) {
+            val inset = 2f
+            val corner = min(w, h) * 0.09f
+            barRect.set(inset, inset, w - inset, h - inset)
+            fillPaint.color = panelOverLimitBgColor
+            canvas.drawRoundRect(barRect, corner, corner, fillPaint)
+            cardBorderPaint.strokeWidth = (min(w, h) * 0.012f).coerceIn(1.5f, 3f)
+            canvas.drawRoundRect(barRect, corner, corner, cardBorderPaint)
+        }
+
+        // Top over-limit warning or calm within-limit status
+        val limit = speedLimitKmh
+        val roundedSpeed = displayedSpeedKmh.roundToInt()
+        val alertSize = (innerH * 0.064f).coerceIn(9.5f, 18f)
+        alertLabelPaint.textSize = alertSize
+        val alertY = top + innerH * 0.09f
+        if (overLimit && limit != null) {
+            val overBy = (roundedSpeed - limit).coerceAtLeast(1)
+            alertLabelPaint.color = alertColor
+            alertLabelPaint.typeface = boldTypeface
+            canvas.drawText("Over limit by $overBy", cx, alertY, alertLabelPaint)
+        } else {
+            alertLabelPaint.color = ColorUtils.setAlphaComponent(textSecondaryColor, 185)
+            alertLabelPaint.typeface = normalTypeface
+            canvas.drawText("Within limit", cx, alertY, alertLabelPaint)
+        }
+
+        // Giant crisp speed readout (keeps high-contrast primary text even when over limit)
+        val bigSize = min(w * 0.48f, innerH * 0.37f)
+        val prevColor = speedTextPaint.color
+        speedTextPaint.color = textPrimaryColor
+        speedTextPaint.textAlign = Paint.Align.CENTER
+        speedTextPaint.textSize = bigSize
+        val speedBaseline = top + innerH * 0.45f
+        canvas.drawText(roundedSpeed.toString(), cx, speedBaseline, speedTextPaint)
+        speedTextPaint.color = prevColor
+
+        // "km/h" unit directly underneath
+        val unitSize = (bigSize * 0.21f).coerceIn(9.5f, 22f)
+        unitTextPaint.textAlign = Paint.Align.CENTER
+        unitTextPaint.textSize = unitSize
+        val unitBaseline = speedBaseline + unitSize * 1.32f
+        canvas.drawText("km/h", cx, unitBaseline, unitTextPaint)
+
+        // Centered circular Speed Limit road sign
+        val signDiameter = min(w * 0.36f, innerH * 0.25f).coerceAtLeast(26f)
+        val signRadius = signDiameter / 2f
+        val ringStroke = (signDiameter * 0.14f).coerceAtLeast(3f)
+        val roadSize = (innerH * 0.056f).coerceIn(8.5f, 15f)
+
+        val desiredSignCy = max(top + innerH * 0.74f, unitBaseline + signRadius + innerH * 0.045f)
+        val maxSignCy = h - padV - roadSize * 1.85f - signRadius
+        val signCy = min(desiredSignCy, maxSignCy)
+
+        fillPaint.color = signWhiteColor
+        canvas.drawCircle(cx, signCy, signRadius - ringStroke * 0.45f, fillPaint)
+
+        signRingPaint.strokeWidth = ringStroke
+        canvas.drawCircle(cx, signCy, signRadius - ringStroke * 0.5f, signRingPaint)
+
+        val limitText = limit?.toString() ?: "--"
+        signNumPaint.textSize = if (limitText.length >= 3) signDiameter * 0.35f else signDiameter * 0.45f
+        val fm = signNumPaint.fontMetrics
+        val signTextY = signCy - (fm.ascent + fm.descent) / 2f
+        canvas.drawText(limitText, cx, signTextY, signNumPaint)
+
+        // Road name directly beneath the speed limit sign
+        roadTextPaint.textSize = roadSize
+        val maxRoadW = (w * 0.88f).coerceAtLeast(20f)
+        val ellipsizedRoad = TextUtils.ellipsize(
+            roadName,
+            roadTextPaint,
+            maxRoadW,
+            TextUtils.TruncateAt.END
+        ).toString()
+        val roadBaseline = (signCy + signRadius + roadSize * 1.42f).coerceAtMost(h - padV - 2f)
+        canvas.drawText(ellipsizedRoad, cx, roadBaseline, roadTextPaint)
     }
 
     private fun resolveArcColor(speedKmh: Float, isOverLimit: Boolean): Int {

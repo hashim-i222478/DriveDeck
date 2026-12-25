@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/voltMusicRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0A0B0D"
+    android:baselineAligned="false"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="horizontal">
+
+    <!-- Left 50%: Full-Bleed Volt Orb Art or Album Art -->
+    <FrameLayout
+        android:id="@+id/voltMusicArtHost"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1">
+
+        <com.drivedeck.ui.views.VoltOrbView
+            android:id="@+id/voltMusicHeroOrb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <ImageView
+            android:id="@+id/ivVoltMusicHeroArt"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Album artwork"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Right 50%: Controls -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingHorizontal="36dp"
+        android:paddingVertical="24dp">
+
+        <!-- Top Bar: Home pill + Speed & Limit Sign -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnVoltMusicHome"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_volt_pill_btn"
+                android:paddingHorizontal="20dp"
+                android:stateListAnimator="@null"
+                android:text="Home"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnVoltMusicQueue"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_volt_pill_btn"
+                android:paddingHorizontal="18dp"
+                android:stateListAnimator="@null"
+                android:text="Queue"
+                android:textAllCaps="false"
+                android:textColor="#D4FF3F"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tvVoltMusicSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:fontFeatureSettings="tnum"
+                android:text="0 km/h"
+                android:textColor="#F8FAFC"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <com.drivedeck.ui.views.SpeedLimitSignView
+                android:id="@+id/voltMusicSpeedLimit"
+                android:layout_width="40dp"
+                android:layout_height="40dp" />
+        </LinearLayout>
+
+        <!-- Track Title + Artist -->
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="0.8" />
+
+        <TextView
+            android:id="@+id/tvVoltMusicTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:lineSpacingMultiplier="0.96"
+            android:maxLines="2"
+            android:text="Not playing"
+            android:textColor="#F8FAFC"
+            android:textSize="42sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvVoltMusicSubtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Start Spotify or any music app"
+            android:textColor="#9CA3AF"
+            android:textSize="16sp" />
+
+        <!-- Volt-Lime Progress Bar + Timestamps -->
+        <SeekBar
+            android:id="@+id/seekVoltMusicProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:max="1000"
+            android:maxHeight="5dp"
+            android:minHeight="5dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:progressDrawable="@drawable/progress_volt_bar"
+            android:splitTrack="false"
+            android:thumb="@android:color/transparent" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvVoltMusicElapsed"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFeatureSettings="tnum"
+                android:text="0:00"
+                android:textColor="#9CA3AF"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvVoltMusicDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="0:00"
+                android:textColor="#9CA3AF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Transport Controls: Prev | Large White Circle Play/Pause | Next -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnVoltFullPrev"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Previous track"
+                android:padding="14dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_prev"
+                app:tint="#F8FAFC" />
+
+            <ImageButton
+                android:id="@+id/btnVoltFullPlayPause"
+                android:layout_width="82dp"
+                android:layout_height="82dp"
+                android:layout_marginHorizontal="36dp"
+                android:background="@drawable/bg_volt_white_circle"
+                android:contentDescription="Play or pause"
+                android:padding="22dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_play"
+                app:tint="#090B0E" />
+
+            <ImageButton
+                android:id="@+id/btnVoltFullNext"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Next track"
+                android:padding="14dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_media_next"
+                app:tint="#F8FAFC" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Bottom Volume Buttons: Vol - | Vol + -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnVoltVolDown"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_volt_pill_btn"
+                android:stateListAnimator="@null"
+                android:text="Vol −"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnVoltVolUp"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_volt_pill_btn"
+                android:stateListAnimator="@null"
+                android:text="Vol +"
+                android:textAllCaps="false"
+                android:textColor="#F8FAFC"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+</LinearLayout>

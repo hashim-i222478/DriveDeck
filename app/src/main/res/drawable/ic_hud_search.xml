@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle tinted glass lens -->
+    <path
+        android:fillAlpha="0.14"
+        android:fillColor="@color/text_primary"
+        android:pathData="M10.75,10.75m-6.75,0a6.75,6.75 0,1 1,13.5 0a6.75,6.75 0,1 1,-13.5 0" />
+    <!-- Crisp lens outline -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M10.75,10.75m-6.75,0a6.75,6.75 0,1 1,13.5 0a6.75,6.75 0,1 1,-13.5 0"
+        android:strokeColor="@color/text_primary"
+        android:strokeWidth="1.9" />
+    <!-- Inner optical reflection arc -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7.6,8.2C8.3,7.35 9.4,6.8 10.65,6.8"
+        android:strokeAlpha="0.55"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.4" />
+    <!-- Precision rounded handle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M15.8,15.8L20.3,20.3"
+        android:strokeColor="@color/text_primary"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+</vector>
