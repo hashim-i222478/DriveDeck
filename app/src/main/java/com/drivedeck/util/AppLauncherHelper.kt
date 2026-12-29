@@ -55,10 +55,10 @@ object AppLauncherHelper {
     }
 
     /**
-     * Attempts to launch the car panel's native Bluetooth Music app (FYT/SYU, TS, TW, XYAuto, etc.)
-     * so the MCU switches its audio channel to phone Bluetooth streaming.
+     * Finds the package name of the car panel's native Bluetooth Music app (if installed).
      */
-    fun launchCarBluetoothMusicApp(context: Context): Boolean {
+    fun findCarBluetoothMusicPackage(context: Context): String? {
+        val pm = context.packageManager
         val knownPackages = listOf(
             "com.syu.bt",
             "com.ts.bt",
@@ -67,10 +67,14 @@ object AppLauncherHelper {
             "com.qf.bt",
             "com.forfan.bt",
             "com.nwd.bt",
-            "com.autochips.bluetooth"
+            "com.jancar.bt",
+            "com.goodocom.gocsdk",
+            "com.autochips.bluetooth",
+            "com.incall.apps.btmusic",
+            "com.hct.bt"
         )
         for (pkg in knownPackages) {
-            if (launchPackage(context, pkg)) return true
+            if (pm.getLaunchIntentForPackage(pkg) != null) return pkg
         }
         val apps = loadLaunchableApps(context)
         val btApp = apps.firstOrNull { app ->
@@ -84,7 +88,16 @@ object AppLauncherHelper {
             val pkg = app.packageName.lowercase()
             lower == "bluetooth" || pkg.contains(".bt") || pkg.contains("btmusic")
         }
-        return btApp != null && launchPackage(context, btApp.packageName)
+        return btApp?.packageName
+    }
+
+    /**
+     * Attempts to launch the car panel's native Bluetooth Music app (FYT/SYU, TS, TW, XYAuto, etc.)
+     * so the MCU switches its audio channel to phone Bluetooth streaming.
+     */
+    fun launchCarBluetoothMusicApp(context: Context): Boolean {
+        val pkg = findCarBluetoothMusicPackage(context) ?: return false
+        return launchPackage(context, pkg)
     }
 
     fun launchDialer(context: Context): Boolean {

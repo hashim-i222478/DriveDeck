@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.drivedeck.R
 import com.drivedeck.databinding.OverlayMusicFullscreenBinding
 import com.drivedeck.state.DashboardState
+import com.drivedeck.util.CarVolumeHelper
 import java.util.Locale
 
 /**
@@ -290,12 +291,7 @@ class MusicFullscreenController(
     }
 
     private fun adjustVolume(delta: Int) {
-        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val next = (current + delta).coerceIn(0, max)
-        runCatching {
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
-        }
+        CarVolumeHelper.stepVolume(audioManager, delta)
         syncVolumeLabel()
         onVolumeChanged()
     }

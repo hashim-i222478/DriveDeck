@@ -222,6 +222,7 @@ class SettingsDiagnosticsController(
             binding.tvHwGps.setTextColor(if (diag.gpsReady) greenText else secondaryText)
             binding.tvHwBluetooth.text = diag.bluetoothLabel
             binding.tvHwPlayServices.text = diag.playServicesLabel
+            binding.tvCarAudioBtReport.text = diag.carAudioBtDebugReport
 
             selectSection(activeSection)
         }

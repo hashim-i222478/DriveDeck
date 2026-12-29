@@ -17,8 +17,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import com.drivedeck.service.MediaNotificationListener
+import com.drivedeck.service.MediaNotificationSnapshot
 import com.drivedeck.state.MediaSnapshot
 import com.drivedeck.state.QueueTrack
+import com.drivedeck.util.AppLauncherHelper
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -201,6 +203,8 @@ class MediaSource(
     @Volatile
     private var broadcastTrack: BroadcastTrackState? = null
 
+    private val notifChangeListener: () -> Unit = { onStateChanged() }
+
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         bindBestController(controllers.orEmpty())
     }
@@ -234,10 +238,12 @@ class MediaSource(
 
     fun start() {
         registerBroadcastReceiver()
+        MediaNotificationListener.addChangeListener(notifChangeListener)
         refreshSessions()
     }
 
     fun stop() {
+        MediaNotificationListener.removeChangeListener(notifChangeListener)
         if (isRegistered) {
             runCatching { mediaSessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
             isRegistered = false
@@ -289,7 +295,7 @@ class MediaSource(
 
     fun playPause() {
         val controller = activeController
-        if (controller != null && !shouldPreferBroadcast()) {
+        if (controller != null && hasRealMetadata(controller) && !shouldPreferBroadcast()) {
             val state = controller.playbackState?.state
             if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
                 controller.transportControls.pause()
@@ -298,7 +304,32 @@ class MediaSource(
             }
             return
         }
-        dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+
+        // If a blank/stub BT MediaSession exists, still try its transportControls first
+        if (controller != null) {
+            runCatching {
+                val state = controller.playbackState?.state
+                if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
+                    controller.transportControls.pause()
+                } else {
+                    controller.transportControls.play()
+                }
+            }
+        }
+
+        // Try active media notification PendingIntent (native panel BT notification action)
+        val notifSent = runCatching {
+            MediaNotificationListener.latestMediaNotification?.playPauseIntent?.send()
+            MediaNotificationListener.latestMediaNotification?.playPauseIntent != null
+        }.getOrDefault(false)
+
+        if (!notifSent) {
+            dispatchCarMediaCommand(
+                keyCode = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                legacyCommand = "togglepause"
+            )
+        }
+
         broadcastTrack?.let { current ->
             val nowMs = SystemClock.elapsedRealtime()
             val currentPosMs = MediaFormatter.computePositionSeconds(
@@ -320,19 +351,43 @@ class MediaSource(
 
     fun skipNext() {
         val controller = activeController
-        if (controller != null && !shouldPreferBroadcast()) {
+        if (controller != null && hasRealMetadata(controller) && !shouldPreferBroadcast()) {
             controller.transportControls.skipToNext()
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            return
+        }
+        if (controller != null) {
+            runCatching { controller.transportControls.skipToNext() }
+        }
+        val notifSent = runCatching {
+            MediaNotificationListener.latestMediaNotification?.nextIntent?.send()
+            MediaNotificationListener.latestMediaNotification?.nextIntent != null
+        }.getOrDefault(false)
+        if (!notifSent) {
+            dispatchCarMediaCommand(
+                keyCode = KeyEvent.KEYCODE_MEDIA_NEXT,
+                legacyCommand = "next"
+            )
         }
     }
 
     fun skipPrevious() {
         val controller = activeController
-        if (controller != null && !shouldPreferBroadcast()) {
+        if (controller != null && hasRealMetadata(controller) && !shouldPreferBroadcast()) {
             controller.transportControls.skipToPrevious()
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            return
+        }
+        if (controller != null) {
+            runCatching { controller.transportControls.skipToPrevious() }
+        }
+        val notifSent = runCatching {
+            MediaNotificationListener.latestMediaNotification?.prevIntent?.send()
+            MediaNotificationListener.latestMediaNotification?.prevIntent != null
+        }.getOrDefault(false)
+        if (!notifSent) {
+            dispatchCarMediaCommand(
+                keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                legacyCommand = "previous"
+            )
         }
     }
 
@@ -384,19 +439,29 @@ class MediaSource(
     fun snapshot(nowRealtimeMs: Long = SystemClock.elapsedRealtime()): MediaSnapshot {
         val controller = activeController
         val sessionPlaying = isControllerPlaying(controller)
+        val sessionHasMeta = hasRealMetadata(controller)
         val bTrack = broadcastTrack
+        val notifTrack = MediaNotificationListener.latestMediaNotification
+        val musicStreamActive = runCatching { audioManager.isMusicActive }.getOrDefault(false)
 
-        // Tier 1: Active MediaSession playing (Spotify, YouTube, YT Music, VLC, etc.)
-        if (controller != null && sessionPlaying) {
+        // Tier 1: Active MediaSession with real track metadata playing (Spotify, YouTube, YT Music, VLC)
+        if (controller != null && sessionPlaying && sessionHasMeta) {
             return buildControllerSnapshot(controller, nowRealtimeMs)
         }
 
-        // Tier 2: Car Head-Unit / Legacy Bluetooth Music broadcast actively playing
+        // Tier 2A: Car Head-Unit / Legacy Bluetooth Music broadcast actively playing
         if (bTrack != null && bTrack.isPlaying) {
             return buildBroadcastSnapshot(bTrack, nowRealtimeMs)
         }
 
-        // Tier 1 (paused): Paused MediaSession if available
+        // Tier 2B: Active media/BT notification with real track info (when BT app skips MediaSession metadata)
+        if (notifTrack != null && notifTrack.title.isNotBlank() &&
+            (!sessionHasMeta || musicStreamActive)
+        ) {
+            return buildNotificationSnapshot(notifTrack, musicStreamActive || sessionPlaying)
+        }
+
+        // Tier 1 (playing without metadata, or paused): MediaSession fallback
         if (controller != null) {
             return buildControllerSnapshot(controller, nowRealtimeMs)
         }
@@ -407,7 +472,6 @@ class MediaSource(
         }
 
         // Tier 3: Audio stream active (e.g. proprietary panel BT Music / Radio app with no MediaSession)
-        val musicStreamActive = runCatching { audioManager.isMusicActive }.getOrDefault(false)
         if (musicStreamActive) {
             return MediaSnapshot(
                 title = "Bluetooth / Car Audio",
@@ -454,6 +518,29 @@ class MediaSource(
     private fun isControllerPlaying(controller: MediaController?): Boolean {
         val st = controller?.playbackState?.state ?: return false
         return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+    }
+
+    private fun hasRealMetadata(controller: MediaController?): Boolean {
+        val meta = controller?.metadata ?: return false
+        val t = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        return !t.isNullOrBlank() && !t.equals("bluetooth", ignoreCase = true)
+    }
+
+    private fun buildNotificationSnapshot(
+        notif: MediaNotificationSnapshot,
+        isPlaying: Boolean
+    ): MediaSnapshot {
+        return MediaSnapshot(
+            title = notif.title,
+            subtitle = notif.subtitle.ifEmpty { resolveAppName(notif.packageName) },
+            positionSec = 0,
+            durationSec = 0,
+            isPlaying = isPlaying,
+            activePackageName = notif.packageName,
+            artwork = null,
+            requiresNotificationAccess = false
+        )
     }
 
     private fun buildControllerSnapshot(
@@ -580,6 +667,7 @@ class MediaSource(
             previous = broadcastTrack,
             nowRealtimeMs = SystemClock.elapsedRealtime()
         )
+        lastBroadcastAction = "$action (${extrasMap.keys.take(4).joinToString(",")})"
         if (parsed != null) {
             broadcastTrack = parsed
             onStateChanged()
@@ -686,17 +774,52 @@ class MediaSource(
         }.getOrDefault("Media")
     }
 
-    private fun dispatchMediaKey(keyCode: Int) {
+    private fun dispatchCarMediaCommand(keyCode: Int, legacyCommand: String) {
         val now = SystemClock.uptimeMillis()
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+        val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+
+        // 1. Standard AudioManager hardware media key dispatch
         runCatching {
-            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(down)
+            audioManager.dispatchMediaKeyEvent(up)
+        }
+
+        // 2. Legacy Android music service command broadcast (supported by many car BT apps)
+        runCatching {
+            val cmd = Intent("com.android.music.musicservicecommand").apply {
+                putExtra("command", legacyCommand)
+            }
+            context.sendBroadcast(cmd)
+        }
+
+        // 3. Targeted ACTION_MEDIA_BUTTON directly to the panel's installed BT Music package
+        val btPkg = runCatching { AppLauncherHelper.findCarBluetoothMusicPackage(context) }.getOrNull()
+        if (!btPkg.isNullOrBlank()) {
+            runCatching {
+                context.sendBroadcast(
+                    Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                        setPackage(btPkg)
+                        putExtra(Intent.EXTRA_KEY_EVENT, down)
+                    }
+                )
+                context.sendBroadcast(
+                    Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                        setPackage(btPkg)
+                        putExtra(Intent.EXTRA_KEY_EVENT, up)
+                    }
+                )
+            }
         }
     }
 
     companion object {
         private const val MAX_ARTWORK_PX = 320
         private const val MAX_QUEUE_ITEMS = 12
+
+        @Volatile
+        var lastBroadcastAction: String = "None"
+            private set
 
         private val CAR_MEDIA_BROADCAST_ACTIONS = listOf(
             // Standard Android legacy media player broadcasts
@@ -708,7 +831,9 @@ class MediaSource(
             // AOSP Android Automotive / AVRCP Controller & A2DP Sink
             "android.bluetooth.avrcp-controller.profile.action.TRACK_EVENT",
             "android.bluetooth.a2dp-sink.profile.action.PLAYING_STATE_CHANGED",
-            // Common aftermarket Android car panel Bluetooth Music apps (FYT/SYU, TS, TW, XYAuto, QF, NWD, Autochips)
+            "com.android.bluetooth.avrcp.METACHANGED",
+            "com.android.bluetooth.avrcp.PLAYSTATECHANGED",
+            // Common aftermarket Android car panel Bluetooth Music apps (FYT/SYU, TS, TW, XYAuto, QF, NWD, Jancar, Goodocom, HCT)
             "com.syu.bt.ACTION_BT_MUSIC_INFO",
             "com.syu.music.metachanged",
             "com.tw.bt.ACTION_BT_MUSIC_INFO",
@@ -719,7 +844,16 @@ class MediaSource(
             "com.xyauto.bt.music",
             "com.qf.bt.music",
             "com.forfan.bt.music",
+            "com.forfan.carassist.bt.music",
             "com.car.bt.music",
+            "com.jancar.bt.music",
+            "com.jancar.bt.ACTION_BT_MUSIC_INFO",
+            "com.goodocom.gocsdk.ACTION_BT_MUSIC_INFO",
+            "com.goodocom.gocsdk.music",
+            "com.hct.bt.music",
+            "com.microntek.music.report",
+            "com.szchoiceway.bt.music",
+            "com.incall.apps.btmusic.metachanged",
             "com.nwd.action.ACTION_BT_MUSIC_INFO",
             "com.autochips.bluetooth.BtMusicActivity.PLAY_STATE"
         )

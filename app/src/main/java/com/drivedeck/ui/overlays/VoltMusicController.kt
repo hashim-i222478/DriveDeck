@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import com.drivedeck.R
 import com.drivedeck.databinding.OverlayVoltMusicBinding
 import com.drivedeck.state.DashboardState
+import com.drivedeck.util.CarVolumeHelper
 import java.util.Locale
 
 /**
@@ -168,8 +169,7 @@ class VoltMusicController(
     }
 
     private fun adjustVolume(direction: Int) {
-        val flag = if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, flag, 0)
+        CarVolumeHelper.stepVolume(audioManager, direction)
         onVolumeChanged()
     }
 
